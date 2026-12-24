@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "command": "git -c \"alias.guarda=!sh protecoes/iniciar.sh copilot || exit 2\" guarda"
+      }
+    ]
+  }
+}

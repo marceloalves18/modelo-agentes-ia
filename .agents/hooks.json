@@ -1,0 +1,15 @@
+{
+  "guarda": {
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "git -c \"alias.guarda=!sh protecoes/iniciar.sh agy || printf '{\\042decision\\042: \\042deny\\042, \\042reason\\042: \\042Bloqueado: protecoes/iniciar.sh nao rodou.\\042}'\" guarda"
+          }
+        ]
+      }
+    ]
+  }
+}

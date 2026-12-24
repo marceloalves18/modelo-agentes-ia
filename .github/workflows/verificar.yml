@@ -1,0 +1,69 @@
+# Verificação no servidor a cada push ([R-VERIFICAR]): pega o que escapou de
+# qualquer máquina — pre-commit não instalado, gitleaks ausente ou --no-verify.
+name: verificar
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    strategy:
+      fail-fast: false
+      matrix:
+        # O modelo tem que funcionar nos dois sistemas. No projeto derivado, só no Linux: o minuto
+        # do Windows custa o dobro em repositório privado. Para testar nos dois, deixe só a primeira lista.
+        os: ${{ fromJSON((endsWith(github.repository, '/modelo-agentes-ia') || endsWith(github.repository, '/modelo-projeto-ia')) && '["ubuntu-24.04", "windows-2025"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # o gitleaks varre o histórico inteiro
+
+      - name: Instalar gitleaks (release oficial, com checksum)
+        env:
+          V: "8.30.1"
+        run: |
+          cd "$RUNNER_TEMP"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            arquivo="gitleaks_${V}_windows_x64.zip" programa=gitleaks.exe
+          else
+            arquivo="gitleaks_${V}_linux_x64.tar.gz" programa=gitleaks
+          fi
+          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v$V/$arquivo"
+          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v$V/gitleaks_${V}_checksums.txt"
+          grep "$arquivo" "gitleaks_${V}_checksums.txt" | sha256sum -c -
+          mkdir -p "$HOME/bin"
+          if [[ "$arquivo" == *.zip ]]; then
+            # O Git para Windows não traz unzip; o tar do próprio Windows abre .zip (o do Git, não).
+            "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$arquivo" -C "$(cygpath -w "$HOME/bin")" "$programa"
+          else
+            tar -xzf "$arquivo" -C "$HOME/bin" "$programa"
+          fi
+          "$HOME/bin/$programa" version
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cygpath -w "$HOME/bin" >> "$GITHUB_PATH"
+          else
+            echo "$HOME/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Ambiente virtual (só em projeto Python; versões fixas no requirements)
+        run: |
+          if [[ -f requirements.txt ]]; then
+            python3 -m venv venv
+            python=venv/bin/python
+            [[ "$RUNNER_OS" == Windows ]] && python=venv/Scripts/python.exe
+            "$python" -m pip install --quiet -r requirements.txt
+            if [[ -f requirements-test.txt ]]; then
+              "$python" -m pip install --quiet -r requirements-test.txt
+            fi
+          fi
+
+      - name: Verificação completa
+        run: scripts/verificar.sh
