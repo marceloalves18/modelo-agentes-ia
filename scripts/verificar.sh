@@ -133,20 +133,43 @@ else
         || falha "gitleaks encontrou possível segredo no histórico do repositório."
 fi
 
-# --- Testes (só no modo completo) -----------------------------------------
+# --- Testes das proteções (só no modo completo) ---------------------------
 # DENTRO_DO_TESTE: a cópia descartável do tests/testar_protecoes.sh não roda testes.
 if [[ "$MODO" == "completo" && -z "${DENTRO_DO_TESTE:-}" ]]; then
     tests/testar_protecoes.sh || falha "testes das proteções (tests/testar_protecoes.sh)."
+fi
 
-    # Projeto Python: sem venv/ os testes e o lint seriam pulados sem ninguém ver. Aqui é falha, não aviso;
-    # o CI cria o venv (.github/workflows/verificar.yml).
-    if [[ -f requirements.txt && ! -x venv/bin/python && ! -x venv/Scripts/python.exe ]]; then
-        falha "venv/ ausente: python3 -m venv venv && venv/bin/pip install -r requirements.txt (README)."
-    else
-        # PREENCHER: comandos de teste/lint do projeto. Exemplo para Python:
-        #   venv/bin/ruff format --check . || falha "formatação"
-        #   venv/bin/pytest -q             || falha "testes"
-        echo "⚠ nenhum teste do projeto configurado em scripts/verificar.sh (seção PREENCHER)." >&2
+# --- Checagens e testes do projeto ----------------------------------------
+# Ficam em scripts/verificar-projeto.sh, que é do projeto: este arquivo é igual em todos.
+# Ele roda nos dois modos e recebe o modo em $1 ("completo" ou "staged"). Exemplo para Python:
+#   set -o pipefail        # o script roda em outro bash: sem isto, "pytest | tee" esconde a falha
+#   [[ "$1" == completo ]] || exit 0
+#   # DENTRO_DO_TESTE: numa cópia descartável, chamar os testes de novo não teria fim.
+#   [[ -n "${DENTRO_DO_TESTE:-}" ]] && exit 0
+#   falhou=0
+#   # Antes da variável: os testes das proteções do projeto rodam também no job de CI que a define.
+#   tests/testar_protecoes_projeto.sh || falhou=1
+#   if [[ -z "${VERIFICAR_SEM_TESTES_DO_PROJETO:-}" ]]; then
+#       venv/bin/ruff check . || falhou=1
+#       venv/bin/pytest -q    || falhou=1
+#   fi
+#   exit "$falhou"
+# VERIFICAR_SEM_TESTES_DO_PROJETO=1: para o job de CI em que os testes do projeto já rodam em
+# outros jobs. Não exige o venv/; as demais checagens continuam.
+sem_venv=""
+# Projeto Python: sem venv/ os testes e o lint seriam pulados sem ninguém ver. Aqui é falha, não aviso;
+# o CI cria o venv (.github/workflows/verificar.yml).
+if [[ "$MODO" == "completo" && -z "${DENTRO_DO_TESTE:-}${VERIFICAR_SEM_TESTES_DO_PROJETO:-}" \
+    && -f requirements.txt && ! -x venv/bin/python && ! -x venv/Scripts/python.exe ]]; then
+    falha "venv/ ausente: python3 -m venv venv && venv/bin/pip install -r requirements.txt (README)."
+    sem_venv=1
+fi
+
+if [[ -z "$sem_venv" ]]; then
+    if [[ -f scripts/verificar-projeto.sh ]]; then
+        bash scripts/verificar-projeto.sh "$MODO" || falha "checagens do projeto (scripts/verificar-projeto.sh)."
+    elif [[ "$MODO" == "completo" && -z "${DENTRO_DO_TESTE:-}${VERIFICAR_SEM_TESTES_DO_PROJETO:-}" ]]; then
+        echo "⚠ nenhum teste do projeto configurado: crie o scripts/verificar-projeto.sh (exemplo no scripts/verificar.sh)." >&2
     fi
 fi
 

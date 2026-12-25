@@ -43,7 +43,9 @@ git config user.email teste@exemplo.invalid
 git config user.name teste
 git config core.hooksPath .githooks
 export DENTRO_DO_TESTE=1   # o verificar.sh da cópia não chama estes testes de novo
+REPOSITORIO_CI="${GITHUB_REPOSITORY:-}"
 unset GITHUB_REPOSITORY    # no GitHub Actions do modelo, a cópia se passaria pelo próprio modelo
+unset VERIFICAR_SEM_TESTES_DO_PROJETO   # a CI de um projeto a define; os casos de venv/ não podem herdar
 git add .caminhos-protegidos scripts .githooks protecoes
 git commit -q -m base > /dev/null 2>&1 || { echo "✗ commit base falhou" >&2; exit 1; }
 
@@ -83,12 +85,31 @@ token_falso() {
     printf 'ghp_%s' "$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 36)"
 }
 
+# --- Workflow do modelo ---------------------------------------------------
+# Só no próprio modelo: o projeto derivado pode ter CI própria.
+confere_workflow() { # <raiz> <repositório na CI>
+    local nome
+    [[ "$2" =~ /modelo-(agentes|projeto)-ia$ ]] \
+        || git -C "$1" remote get-url origin 2> /dev/null | grep -qE '/modelo-(agentes|projeto)-ia(\.git)?$' \
+        || return 0
+    for nome in modelo-agentes-ia modelo-projeto-ia; do
+        confere "o workflow testa o Windows em $nome" sim "$(grep -qF "endsWith(github.repository, '/$nome')" "$1/.github/workflows/verificar.yml" 2> /dev/null && echo sim || echo não)"
+    done
+}
+
 # --- Finais de linha (.gitattributes) ------------------------------------
 # Script com CRLF quebra no bash: no Windows o git converteria sem o .gitattributes.
 # AGENTS.md e CONTEXT.md também: os limites são em bytes, e o CRLF soma 1 por linha.
 for script in scripts/verificar.sh scripts/preparar.sh .githooks/pre-commit protecoes/iniciar.sh protecoes/guarda.py \
-    protecoes/sessao.sh .opencode/plugins/guarda.ts tests/testar_protecoes.sh AGENTS.md CONTEXT.md; do
+    protecoes/sessao.sh .opencode/plugins/guarda.ts tests/testar_protecoes.sh AGENTS.md CONTEXT.md \
+    .claude/settings.json .codex/hooks.json .agents/hooks.json .github/hooks/guarda.json; do
     confere "eol=lf em $script" lf "$(git -C "$RAIZ" check-attr eol -- "$script" | awk '{print $NF}')"
+done
+
+# As regras valem só para os arquivos das proteções: um .json ou .ts do projeto versionado
+# em CRLF apareceria modificado sem mudança nenhuma.
+for dado in exemplo-do-projeto/dados.json exemplo-do-projeto/modulo.ts; do
+    confere "sem eol imposto em $dado" unspecified "$(git -C "$RAIZ" check-attr eol -- "$dado" | awk '{print $NF}')"
 done
 
 # --- pre-commit e verificar.sh --staged -----------------------------------
@@ -137,9 +158,16 @@ git remote add origin https://github.com/alguem/modelo-agentes-ia.git
 confere "no modelo com o nome público não avisa PREENCHER" não "$(contem 'por preencher' scripts/verificar.sh --staged)"
 git remote remove origin
 confere "no GitHub Actions do modelo público não avisa PREENCHER" não "$(GITHUB_REPOSITORY=alguem/modelo-agentes-ia contem 'por preencher' scripts/verificar.sh --staged)"
-for nome in modelo-agentes-ia modelo-projeto-ia; do
-    confere "o workflow testa o Windows em $nome" sim "$(grep -qF "endsWith(github.repository, '/$nome')" "$RAIZ/.github/workflows/verificar.yml" && echo sim || echo não)"
-done
+confere_workflow "$RAIZ" "$REPOSITORIO_CI"
+# Projeto derivado com CI própria não traz o workflow; no modelo, apagá-lo tem que ser acusado.
+git init -q "$TMP/derivado"
+git init -q "$TMP/sem-workflow" && git -C "$TMP/sem-workflow" remote add origin https://github.com/alguem/modelo-agentes-ia.git
+contagem() { # <raiz> <repositório na CI>: "casos falhas"
+    (total=0 falhas=0; confere_workflow "$1" "$2" > /dev/null 2>&1; echo "$total $falhas")
+}
+confere "projeto derivado sem o workflow: nenhum caso" "0 0" "$(contagem "$TMP/derivado" alguem/projeto)"
+confere "modelo sem o workflow: acusa" "2 2" "$(contagem "$TMP/sem-workflow" "")"
+confere "modelo na CI, sem o workflow: acusa" "2 2" "$(contagem "$TMP/derivado" alguem/modelo-agentes-ia)"
 rm -f AGENTS.md
 confere "sem marcações não avisa PREENCHER" não "$(contem 'por preencher' scripts/verificar.sh --staged)"
 
@@ -188,7 +216,19 @@ resultado=passa
 saida="$(env -u DENTRO_DO_TESTE scripts/verificar.sh 2>&1)" || resultado=falha
 [[ "$saida" == *"venv/ ausente"* ]] || resultado="sem a mensagem"
 confere "verificar.sh com requirements.txt e sem venv sai com erro e diz por quê" falha "$resultado"
+# Só a mensagem: o histórico desta cópia tem os tokens falsos, e o gitleaks o reprova.
+confere "sem testes do projeto: não exige venv" não "$(unset DENTRO_DO_TESTE; VERIFICAR_SEM_TESTES_DO_PROJETO=1 contem 'venv/ ausente' scripts/verificar.sh)"
 rm -f requirements.txt
+
+# --- scripts/verificar-projeto.sh (ponto de extensão do projeto) ----------
+confere "sem verificar-projeto.sh, avisa que não há teste do projeto" sim "$(unset DENTRO_DO_TESTE; contem 'nenhum teste do projeto' scripts/verificar.sh)"
+printf 'echo "projeto:$1:${VERIFICAR_SEM_TESTES_DO_PROJETO:-}"\n' > scripts/verificar-projeto.sh
+confere "verificar-projeto.sh roda no modo completo" sim "$(unset DENTRO_DO_TESTE; contem 'projeto:completo:' scripts/verificar.sh)"
+confere "verificar-projeto.sh roda no modo staged" sim "$(contem 'projeto:staged:' scripts/verificar.sh --staged)"
+confere "verificar-projeto.sh roda e recebe a variável" sim "$(unset DENTRO_DO_TESTE; VERIFICAR_SEM_TESTES_DO_PROJETO=1 contem 'projeto:completo:1' scripts/verificar.sh)"
+echo 'exit 1' > scripts/verificar-projeto.sh
+confere "falha do verificar-projeto.sh derruba a verificação" falha "$(scripts/verificar.sh --staged > /dev/null 2>&1 && echo passa || echo falha)"
+rm -f scripts/verificar-projeto.sh
 touch pyproject.toml
 confere "verificar.sh só com pyproject.toml não exige venv" não "$(unset DENTRO_DO_TESTE; contem 'venv/ ausente' scripts/verificar.sh)"
 rm -rf tests pyproject.toml

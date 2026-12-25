@@ -246,7 +246,8 @@ CASOS = [
     ("patch", "../fora.md", "bloqueia"),
     *(("editar", protecao, "pergunta") for protecao in (
         "protecoes/guarda.py", "protecoes/iniciar.sh", ".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json",
-        ".git/hooks/pre-commit", ".github/hooks/guarda.json", ".opencode/plugins/guarda.ts", ".githooks/pre-commit", "scripts/verificar.sh")),
+        ".git/hooks/pre-commit", ".github/hooks/guarda.json", ".opencode/plugins/guarda.ts", ".githooks/pre-commit", "scripts/verificar.sh",
+        "scripts/verificar-projeto.sh", "tests/testar_protecoes_projeto.sh")),
     # PowerShell
     ("ps", "Get-ChildItem | Select-Object Name", "libera"),
     ("ps", "Get-Content .env", "bloqueia"),

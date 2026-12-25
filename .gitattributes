@@ -9,5 +9,10 @@
 AGENTS.md text eol=lf
 CONTEXT.md text eol=lf
 *.yml text eol=lf
-*.json text eol=lf
-*.ts text eol=lf
+# Só os arquivos das proteções: uma regra para todo .json ou .ts faria os do projeto
+# que estão versionados em CRLF aparecerem modificados sem mudança.
+.claude/settings.json text eol=lf
+.codex/hooks.json text eol=lf
+.agents/hooks.json text eol=lf
+.github/hooks/guarda.json text eol=lf
+.opencode/plugins/guarda.ts text eol=lf

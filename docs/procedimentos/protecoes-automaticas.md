@@ -4,7 +4,7 @@ As regras do [`AGENTS.md`](../../AGENTS.md) são o **porquê**; estas ferramenta
 
 | Camada | Onde | O que bloqueia | Vale para |
 |---|---|---|---|
-| Git (pre-commit) | `.githooks/pre-commit` → `scripts/verificar.sh --staged` | arquivo `segredo`/`dado` no stage, `AGENTS.md` > 24.000 bytes, `CONTEXT.md` > 20 KB, segredo no conteúdo (gitleaks ≥ 8.19; sem ele, avisa e deixa passar) | qualquer pessoa ou agente que commitar, **depois do setup** |
+| Git (pre-commit) | `.githooks/pre-commit` → `scripts/verificar.sh --staged` | arquivo `segredo`/`dado` no stage, o que o `scripts/verificar-projeto.sh` do projeto conferir no modo `staged`, `AGENTS.md` > 24.000 bytes, `CONTEXT.md` > 20 KB, segredo no conteúdo (gitleaks ≥ 8.19; sem ele, avisa e deixa passar) | qualquer pessoa ou agente que commitar, **depois do setup** |
 | GitHub Actions | `.github/workflows/verificar.yml` | roda o `scripts/verificar.sh` completo, com gitleaks, a cada push: acusa o que escapou de qualquer máquina (setup não feito, `--no-verify`) | todos, sem depender de setup local |
 | GitHub (servidor) | configuração do repositório | push direto sem passar pelas regras da branch; segredo no push (secret scanning) | todos, se o plano da conta permitir |
 | Hooks dos agentes | `protecoes/`, ligado por um arquivo de cada agente (abaixo) | ver a lista abaixo, **antes** de a ação acontecer | quem usa um dos cinco agentes |
@@ -18,7 +18,7 @@ Igual nos cinco, no terminal e nas ferramentas de arquivo, em Bash e em PowerShe
 - ler, mostrar ou alterar um `segredo` do `.caminhos-protegidos`;
 - `git add -A`/`--all`/`.`, `git commit -a` e `--no-verify`;
 - gravar fora do repositório: `>`, `tee`, `cp`, `mv`, `ln`, `touch`, `mkdir`, `sed -i`, `curl`, `wget`, `rsync`, `scp`; no PowerShell, `Set-Content`, `Out-File`, `New-Item`, `Copy-Item`, `Move-Item`, `-OutFile`, `[IO.File]` e apelidos. A exceção é a pasta temporária da sessão do Claude Code;
-- comando destrutivo (`rm -rf`, `Remove-Item -Recurse`, `git push --force`, `git reset --hard`…) e alteração das próprias proteções: o Claude Code **pede confirmação**; os outros **bloqueiam**, e quem roda é o usuário.
+- comando destrutivo (`rm -rf`, `Remove-Item -Recurse`, `git push --force`, `git reset --hard`…) e alteração das próprias proteções (inclusive o `scripts/verificar-projeto.sh` e o `tests/testar_protecoes_projeto.sh`): o Claude Code **pede confirmação**; os outros **bloqueiam**, e quem roda é o usuário.
 
 O comando é separado em instruções como o shell faria, então valem também dentro de `sh -c`, `| sh`, `$( )`, `xargs`, `find -exec`, depois de `cd` e com `sudo` ou `time` na frente; o texto de uma mensagem de commit não conta.
 

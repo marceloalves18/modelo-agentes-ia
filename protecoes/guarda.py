@@ -48,6 +48,8 @@ _PROTECOES = (
     "opencode.json*",
     "protecoes/*",
     "scripts/verificar.sh",
+    "scripts/verificar-projeto.sh",
+    "tests/testar_protecoes_projeto.sh",
 )
 
 
@@ -509,9 +511,7 @@ class _LeitorPowerShell:
         """Posição da aspa dupla que fecha a string, pulando as que estão dentro de $(...)."""
         t, i = self.t, inicio
         while i < len(t):
-            if t[i] == "`":
-                i += 2
-            elif t.startswith('""', i):
+            if t[i] == "`" or t.startswith('""', i):
                 i += 2
             elif t[i] == '"':
                 return i
@@ -637,10 +637,7 @@ def _opcoes(argumentos, curtas="", longas=(), coladas=""):
 
 def _tem(opcoes, *nomes):
     """Alguma das opções aparece? As longas valem abreviadas (--no-verif), como no git e no GNU."""
-    for nome, _ in opcoes:
-        if any(nome == n or (len(nome) > 3 and n.startswith(nome)) for n in nomes):
-            return True
-    return False
+    return any(nome == n or (len(nome) > 3 and n.startswith(nome)) for nome, _ in opcoes for n in nomes)
 
 
 def _valores(opcoes, *nomes):
@@ -656,7 +653,7 @@ _INTERPRETES = {
 }
 _BANCOS = ("psql", "mysql", "mariadb", "sqlite3", "sqlcmd", "sqlplus", "osql", "invoke-sqlcmd")
 # Comandos cujos argumentos são dados, não outro comando. Os que têm exame próprio já estão nele.
-_SO_DADOS = frozenset((
+_SO_DADOS = frozenset((  # noqa: SIM905 (lista longa: como texto lê melhor)
     "echo printf write-output write-host write-error write-warning write-verbose git gh grep egrep fgrep rg ls dir cat head tail less "
     "more wc sort uniq cut tr sed jq diff cmp comm test [ [[ true false pwd type which date sleep basename dirname "
     "realpath readlink stat file tee cp mv ln install rsync scp touch mkdir truncate curl wget rm rmdir unlink shred "
@@ -1003,7 +1000,7 @@ class _Exame:
         palavras = self.atribuicoes(list(ins.palavras), estado, powershell)
         palavras = self.trocar_variaveis(palavras, estado, powershell)
         codigo = ()
-        for anterior, palavra in zip([""] + palavras, palavras):
+        for anterior, palavra in zip([""] + palavras, palavras):  # noqa: B905 (strict= só no 3.10)
             codigo = _INTERPRETES.get(re.sub(r"[\d.]+$", "", _nome(anterior)), (0, 0, codigo))[2] if anterior else codigo
             if not (anterior.startswith("-") and anterior.lstrip("-") in codigo):  # node -e "...": é com programa()
                 self.le_palavra(palavra, estado, powershell)
@@ -1365,9 +1362,8 @@ class _Exame:
 
     def perigosos(self, nome, argumentos, entrada):
         soltos = [a for a in argumentos if not a.startswith("-")]
-        if nome == "systemctl" and soltos and soltos[0] in ("restart", "stop", "disable", "mask", "kill"):
-            self.destrutivo("parar/reiniciar serviço")
-        elif nome in ("stop-service", "restart-service"):
+        if (nome == "systemctl" and soltos and soltos[0] in ("restart", "stop", "disable", "mask", "kill")) \
+                or nome in ("stop-service", "restart-service"):
             self.destrutivo("parar/reiniciar serviço")
         elif nome in ("reboot", "shutdown", "poweroff", "halt", "restart-computer", "stop-computer", "format-volume", "clear-disk") \
                 or nome.startswith("mkfs"):

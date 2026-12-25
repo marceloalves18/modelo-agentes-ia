@@ -7,7 +7,7 @@ Lições de 2026-10-17, ao aplicar o modelo em projetos que já existiam. O agen
 1. **Levantar sem alterar:** sessões de agente abertas na pasta (`readlink /proc/*/cwd`; cuidado: `pgrep -f claude` acha o próprio comando), `git status`, remoto, tamanho de cada seção do `AGENTS.md` e do `CONTEXT.md`, memórias de agente sobre o projeto, e **segredos** (passo 2).
 2. **Segredos primeiro.** O `gitleaks` só pega formato de chave: **leia** os documentos procurando senha em texto aberto (seções "Credenciais", "senha `…`", hashes `{CRYPT}`). Se houver e o repositório tiver poucos clones, tire os valores para um arquivo `*.local.*` fora do git e reescreva o histórico com `git filter-repo --replace-text` (backup com `git bundle` antes; conferir 0 ocorrências depois). O push forçado é do usuário. Depois do push forçado, o commit antigo continua acessível no GitHub pelo hash até a limpeza interna; apagar e recriar o repositório é a única forma garantida.
 3. **Reduzir `CONTEXT.md` (< 20 KB) e `AGENTS.md` (até 24.000 bytes) antes de ligar as proteções.** Com o pre-commit ligado, **nenhum commit entra** enquanto um dos dois passar do limite — e afrouxar o limite no projeto quebra `tests/testar_protecoes.sh`; `--no-verify` é proibido.
-4. **Só então copiar as proteções** do modelo e ajustar o `.caminhos-protegidos` do projeto.
+4. **Só então copiar as proteções** do modelo e ajustar o `.caminhos-protegidos` do projeto. Testes e checagens do projeto vão no `scripts/verificar-projeto.sh`. Sobre CI própria, `.gitattributes` e formatador, veja o passo 2 de [`atualizar-do-modelo.md`](./atualizar-do-modelo.md).
 
 ## Como mover documentação sem perder nada
 

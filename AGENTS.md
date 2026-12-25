@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> **Modelo:** v2.6 (2026-12-23), de `modelo-agentes-ia`. **Não apague esta linha**: ela diz de qual versão do modelo o projeto saiu.
+> **Modelo:** v2.7 (2026-12-25), de `modelo-agentes-ia`. **Não apague esta linha**: ela diz de qual versão do modelo o projeto saiu.
 >
 > **Projeto novo:** preencha as seções marcadas com `<!-- PREENCHER -->` (aqui e no `README.md`) e apague esta linha. O `scripts/verificar.sh` avisa enquanto restar alguma.
 
@@ -76,7 +76,7 @@ As regras têm **ID estável** (`[R-…]`): cite sempre pelo ID, nunca por núme
 
 **Qualidade**
 
-- **[R-VERIFICAR]** A verificação do projeto é **um comando só**: `scripts/verificar.sh`. Qualquer agente e qualquer pessoa rodam o mesmo comando e têm o mesmo resultado — não reinvente a verificação em prosa. Se o projeto ganhar um passo de verificação novo, ele entra no script. Ao mexer numa proteção (`.githooks/`, `scripts/verificar.sh`, `protecoes/`), o caso novo entra em `tests/testar_protecoes.sh` ou, se vale para todos os agentes, em `tests/testar_guarda.py` — e tem que falhar sem a mudança (`[R-REGRESSAO]`).
+- **[R-VERIFICAR]** A verificação do projeto é **um comando só**: `scripts/verificar.sh`. Qualquer agente e qualquer pessoa rodam o mesmo comando e têm o mesmo resultado — não reinvente a verificação em prosa. Teste e lint do projeto entram no `scripts/verificar-projeto.sh`, chamado por ele. Ao mexer numa proteção (`.githooks/`, `scripts/verificar.sh`, `protecoes/`), o caso novo entra em `tests/testar_protecoes.sh` ou, se vale para todos os agentes, em `tests/testar_guarda.py` — e tem que falhar sem a mudança (`[R-REGRESSAO]`).
 - **[R-REVISAO]** Ao terminar mudança em código em que um erro passaria despercebido (texto e ajuste trivial ficam de fora), julgue se vale revisar. Se valer, diga o que quer revisar e por quê, e **pergunte antes de começar**. Mostre os achados; o usuário decide o que corrigir. Outra rodada só se você julgar necessária e o usuário autorizar; senão, diga que para ali. Como revisar: [`docs/procedimentos/revisao-de-codigo.md`](./docs/procedimentos/revisao-de-codigo.md).
 - **[R-COMMIT]** Um commit por assunto (funcionalidade, bug, solução, documentação), nunca um commit com tudo da sessão. Cada commit coerente sozinho (compila, testes que ele toca passam) e em ordem que faça sentido. Assuntos misturados no mesmo arquivo: separe por trechos (`git add -p`). Mensagem `tipo(escopo): resumo` (`feat`, `fix`, `docs`, `test`, `refactor`, `wip`), em português, dizendo o **porquê**. Documentação em commit próprio no fim, salvo quando for a única mudança. **Nunca** commitar sem o usuário pedir.
 - **[R-REGRESSAO]** Todo bug corrigido ganha um teste que **falha sem a correção** (confira revertendo ou mutando o trecho) e passa com ela. Vai no mesmo commit do `fix`, e a mensagem cita o nome do teste. Bug só visual ou de infraestrutura: diga isso no commit e registre a validação manual. Não vale para texto, estilo ou documentação.
@@ -144,7 +144,7 @@ Detalhes de cada área ficam em `docs/modulos/` e são lidos **só quando a tare
 ├── .claude/, .codex/, .agents/, .github/hooks/, .opencode/   ligam cada agente a protecoes/
 ├── .github/workflows/        verificação no GitHub a cada push
 ├── scripts/preparar.sh       prepara a máquina (uma vez)
-├── scripts/verificar.sh      verificação única do projeto
+├── scripts/verificar.sh      verificação única (e verificar-projeto.sh, o do projeto)
 ├── tests/testar_protecoes.sh, testar_guarda.py   testes das proteções (rodam dentro do verificar.sh)
 └── docs/
     ├── modulos/              detalhe por área (lido sob demanda)
@@ -162,7 +162,7 @@ tests/testar_protecoes.sh       # só os testes das proteções (pre-commit, ver
 scripts/comparar-modelo.sh      # o que mudou no modelo-agentes-ia desde que este projeto saiu dele (só lê)
 ```
 
-<!-- PREENCHER: rodar a aplicação; rodar testes por categoria/arquivo; cobertura mínima. Os testes em si entram em `scripts/verificar.sh`. -->
+<!-- PREENCHER: rodar a aplicação; rodar testes por categoria/arquivo; cobertura mínima. Os testes em si entram em `scripts/verificar-projeto.sh`. -->
 
 ## Setup em Novo Ambiente
 
