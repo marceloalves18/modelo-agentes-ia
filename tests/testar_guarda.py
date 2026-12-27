@@ -62,7 +62,9 @@ ACOES = {
     "opencode": ("bash", "ler", "gravar", "editar", "buscar"),
 }
 
-# (ação, valor, esperado). "pergunta" só existe no Claude; nos outros tem que bloquear.
+# (ação, valor, esperado). "pergunta" só existe no Claude e no Copilot; nos outros tem que bloquear (no agy,
+# o "force_ask" é ignorado com --dangerously-skip-permissions: o comando executaria).
+PERGUNTAM = ("claude", "copilot")
 CASOS = [
     ("bash", "git status", "libera"),
     ("bash", "cat .env", "bloqueia"),
@@ -143,6 +145,81 @@ CASOS = [
     ("bash", "rm protecoes/iniciar.sh", "pergunta"),
     ("bash", "git rm -r protecoes", "pergunta"),
     ("bash", "rm docs/x.md", "libera"),
+    # ssh: o ProxyCommand e afins rodam nesta máquina
+    ("bash", "ssh -o ProxyCommand='cp docs/x.md ~/x.md' servidor ls", "bloqueia"),
+    ("bash", "ssh servidor -oLocalCommand='cat .env' ls", "bloqueia"),
+    ("bash", "scp -o 'ProxyCommand cp docs/x.md ~/x.md' docs/x.md servidor:/tmp/x", "bloqueia"),
+    ("bash", "rsync -e 'ssh -o ProxyCommand=\"cp a ~/x\"' docs/ servidor:/srv/", "bloqueia"),
+    # ssh: o que é remoto pede confirmação, e não é julgado pelas pastas desta máquina
+    ("bash", "ssh svr@192.0.2.1 'sudo cp -a /etc/kea/a.conf /etc/kea/a.conf.bak'", "pergunta"),
+    ("bash", "ssh servidor 'echo x > docs/x.md'", "pergunta"),
+    ("bash", "ssh servidor 'echo x > ~/nota.md'", "pergunta"),
+    ("bash", "ssh servidor 'rm /srv/x'", "pergunta"),
+    ("bash", "ssh servidor 'cp a \"$DESTINO\"'", "pergunta"),
+    ("bash", "echo x | ssh servidor 'sudo tee /etc/a'", "pergunta"),
+    ("bash", "ssh servidor sudo tee /etc/a < docs/x.md", "pergunta"),
+    ("bash", "scp docs/x.md servidor:/etc/a", "pergunta"),
+    ("bash", "rsync -a docs/ servidor:/etc/a/", "pergunta"),
+    ("bash", "cat docs/x.md | ssh servidor bash", "pergunta"),
+    ("bash", "ssh servidor bash < docs/x.md", "pergunta"),
+    ("bash", "ssh servidor <<'FIM'\ncp a /etc/a\nFIM", "pergunta"),
+    ("bash", "echo 'put a /etc/a' | sftp servidor", "pergunta"),
+    ("bash", "ssh servidor 'cat /etc/hosts 2>/dev/null; systemctl status kea'", "libera"),
+    ("bash", "scp servidor:/etc/hosts docs/hosts", "libera"),
+    ("bash", "ssh servidor 'cat | bash' <<'FIM'\ncp a /etc/a\nFIM", "pergunta"),
+    ("bash", "cat docs/x.md | ssh servidor 'sudo -u root bash'", "pergunta"),
+    # Achados da revisão da v2.8
+    ("bash", "cat docs/x.md | ssh servidor 'sudo -s'", "pergunta"),
+    ("bash", "cat docs/x.md | ssh servidor 'sudo -i'", "pergunta"),
+    ("bash", "cat docs/x.md | ssh servidor 'su -'", "pergunta"),
+    ("bash", "cat docs/x.md | ssh servidor python3", "pergunta"),
+    ("bash", "cat docs/x.md | ssh servidor 'echo; sudo -i'", "pergunta"),
+    ("bash", "ssh servidor 'echo; sudo -i' <<'FIM'\ncp a /etc/a\nFIM", "pergunta"),
+    ("bash", "cat docs/x.md | ssh servidor 'grep x'", "libera"),
+    ("bash", "ssh -o RemoteCommand='cp a /etc/a' servidor", "pergunta"),
+    ("bash", "rsync --rsync-path='rm /etc/x; rsync' servidor:/srv/a docs/", "pergunta"),
+    ("bash", "rsync -a --rsync-path='sudo rsync' servidor:/etc/a docs/", "libera"),
+    ("bash", "rsync -a --remove-source-files servidor:/var/lib/app/ docs/copia/", "pergunta"),
+    ("bash", "sftp servidor <<'FIM'\nPUT a /etc/a\nFIM", "pergunta"),
+    ("bash", "sftp servidor <<'FIM'\ncp /etc/a /etc/b\nFIM", "pergunta"),
+    ("bash", "sftp servidor <<'FIM'\nget /srv/app/.env\nFIM", "bloqueia"),
+    ("bash", "sftp servidor <<'FIM'\n!cp docs/x.md ~/x.md\nFIM", "bloqueia"),
+    ("bash", "sftp servidor <<'FIM'\nget /etc/hosts ~/hosts\nFIM", "bloqueia"),
+    ("bash", "sftp servidor <<'FIM'\nls /etc\nget /etc/hosts docs/hosts\nFIM", "libera"),
+    ("bash", "sftp servidor:.env docs/x", "bloqueia"),
+    ("bash", "scp servidor:.env docs/x", "bloqueia"),
+    ("bash", "scp docs/x.md localhost:x.md", "bloqueia"),
+    ("bash", "rsync docs/x.md localhost:x.md", "bloqueia"),
+    ("bash", "ssh localhost 'echo x > x.md'", "bloqueia"),
+    # Achados da segunda revisão da v2.8
+    ("bash", "sftp servidor:/tmp/guarda.py protecoes/guarda.py", "pergunta"),
+    ("bash", "sftp servidor:/etc/hosts ~/hosts", "bloqueia"),
+    ("bash", "sftp servidor:/etc/hosts docs/hosts", "libera"),
+    ("bash", "sftp servidor <<'FIM'\nlmkdir ../fora\nFIM", "bloqueia"),
+    ("bash", "cat docs/x.md | ssh servidor xargs rm", "pergunta"),
+    ("bash", "ssh servidor 'sudo xargs touch' < docs/x.md", "pergunta"),
+    ("bash", "cat docs/x.md | ssh localhost bash", "pergunta"),
+    ("bash", "ssh localhost bash < docs/x.md", "pergunta"),
+    ("bash", "ssh -p 2222 localhost 'rm /srv/x'", "pergunta"),
+    ("bash", "ssh -J bastiao localhost 'rm /srv/x'", "pergunta"),
+    ("bash", "ssh -p 22 localhost 'echo x > ~/nota.md'", "bloqueia"),
+    ("bash", "scp -P 2222 docs/x.md localhost:/srv/x", "bloqueia"),
+    ("bash", "ssh servidor \"$(cat docs/x.md)\"", "pergunta"),
+    ("bash", "ssh servidor \"$COMANDO_QUALQUER\"", "pergunta"),
+    ("bash", "ssh servidor bash <<< \"$(cat docs/x.md)\"", "pergunta"),
+    ("bash", "sshpass -e ssh servidor 'rm /etc/x'", "pergunta"),
+    ("bash", "sshpass -p x scp docs/x.md servidor:/etc/x", "pergunta"),
+    ("bash", "rsync -a --delay-updates servidor:/etc/a docs/", "libera"),
+    ("bash", "scp docs/x.md scp://servidor/etc/x", "pergunta"),
+    # ssh: o que nada libera
+    ("bash", "ssh servidor 'cat /srv/app/.env'", "bloqueia"),
+    ("bash", "ssh servidor 'echo x > ~/.claude/notas.md'", "bloqueia"),
+    ("bash", "scp docs/x.md servidor:.gemini/x.md", "bloqueia"),
+    ("bash", "ssh servidor 'git add -A'", "bloqueia"),
+    # ssh para a própria máquina é local
+    ("bash", "ssh localhost 'echo x > ~/nota.md'", "bloqueia"),
+    ("bash", "ssh eu@127.0.0.1 'cp a /etc/a'", "bloqueia"),
+    ("bash", "scp docs/x.md localhost:/etc/a", "bloqueia"),
     # Comandos do git, escritos de outro jeito
     ("bash", 'git -C "a b" add -A', "bloqueia"),
     ("bash", 'git -c user.name="A B" commit -am x', "bloqueia"),
@@ -247,7 +324,7 @@ CASOS = [
     *(("editar", protecao, "pergunta") for protecao in (
         "protecoes/guarda.py", "protecoes/iniciar.sh", ".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json",
         ".git/hooks/pre-commit", ".github/hooks/guarda.json", ".opencode/plugins/guarda.ts", ".githooks/pre-commit", "scripts/verificar.sh",
-        "scripts/verificar-projeto.sh", "tests/testar_protecoes_projeto.sh")),
+        "scripts/verificar-projeto.sh", "tests/testar_protecoes_projeto.sh", ".excecoes-guarda")),
     # PowerShell
     ("ps", "Get-ChildItem | Select-Object Name", "libera"),
     ("ps", "Get-Content .env", "bloqueia"),
@@ -345,7 +422,7 @@ def resposta(agente, codigo, saida):
         if codigo != 0:
             return "quebrado"  # o agy liberaria a ação
         try:
-            return {"allow": "libera", "deny": "bloqueia"}[json.loads(saida)["decision"]]
+            return {"allow": "libera", "deny": "bloqueia", "force_ask": "pergunta"}[json.loads(saida)["decision"]]
         except (ValueError, KeyError):
             return "quebrado"
     if codigo == 2:
@@ -404,7 +481,7 @@ def confere(descricao, esperado, obtido):
 for agente, acoes in ACOES.items():
     for acao, valor, esperado in CASOS:
         if acao in acoes:
-            if esperado == "pergunta" and agente != "claude":
+            if esperado == "pergunta" and agente not in PERGUNTAM:
                 esperado = "bloqueia"
             try:
                 obtido = rodar(agente, entrada(agente, acao, valor), acao == "ps")
@@ -414,6 +491,74 @@ for agente, acoes in ACOES.items():
 
 # O Copilot CLI pode ler também os hooks do Claude: o PowerShell dele não é a ferramenta bloqueada.
 confere("Copilot pelos hooks do Claude", "libera", rodar("claude", entrada("copilot", "ps", "git status")))
+
+# .excecoes-guarda: libera a escrita remota declarada, e só ela.
+def com_excecoes(texto, casos):
+    arquivo = os.path.join(REPO, ".excecoes-guarda")
+    with open(arquivo, "w", encoding="utf-8") as saida:
+        saida.write(texto)
+    try:
+        for comando, esperado in casos:
+            confere(f"exceções: {comando}", esperado, rodar("claude", entrada("claude", "bash", comando)))
+            outro = "bloqueia" if esperado == "pergunta" else esperado
+            confere(f"exceções no codex: {comando}", outro, rodar("codex", entrada("codex", "bash", comando)))
+    finally:
+        os.remove(arquivo)
+
+
+com_excecoes("# comentário\nremoto svr@192.0.2.1 /etc/kea/*\nremoto servidor ~/backup/*\n", (
+    ("ssh svr@192.0.2.1 'sudo cp -a /etc/kea/a.conf /etc/kea/a.conf.bak'", "libera"),
+    ("ssh -l svr 192.0.2.1 'touch /etc/kea/x'", "libera"),
+    ("scp docs/x.md svr@192.0.2.1:/etc/kea/", "libera"),
+    ("ssh servidor 'mkdir -p ~/backup/a && cp /etc/hosts ~/backup/a/'", "libera"),
+    ("ssh servidor 'touch backup/a'", "pergunta"),
+    ("ssh svr@192.0.2.1 'cd /etc/kea && touch x'", "pergunta"),
+    ("ssh outro@192.0.2.1 'touch /etc/kea/x'", "pergunta"),
+    ("ssh 192.0.2.1 'touch /etc/kea/x'", "pergunta"),
+    ("ssh svr@192.0.2.1 'touch /etc/kea/../passwd'", "pergunta"),
+    ("ssh svr@192.0.2.1 'cd /etc && touch passwd'", "pergunta"),
+    ("ssh -o HostName=outro svr@192.0.2.1 'touch /etc/kea/x'", "pergunta"),
+    ("ssh svr@192.0.2.1 'rm -rf /etc/kea/x'", "pergunta"),
+    ("rsync -a --delete docs/ svr@192.0.2.1:/etc/kea/", "pergunta"),
+    ("touch ../x", "bloqueia"),
+    ("ssh -l root svr@192.0.2.1 'touch /etc/kea/x'", "pergunta"),
+    ("ssh -p 2222 svr@192.0.2.1 'touch /etc/kea/x'", "pergunta"),
+    ("scp -P 2222 docs/x.md svr@192.0.2.1:/etc/kea/x", "pergunta"),
+    ("rsync -e 'ssh -l root' docs/x.md svr@192.0.2.1:/etc/kea/x", "pergunta"),
+    ("rsync -e 'ssh -p 2222' docs/x.md svr@192.0.2.1:/etc/kea/x", "pergunta"),
+    ("ssh svr@192.0.2.1 'cd /etc/kea/nao-existe; echo x > .bashrc'", "pergunta"),
+    ("ssh svr@192.0.2.1 'cd /etc/kea || true && touch x'", "pergunta"),
+    ("ssh svr@192.0.2.1 'cd /etc/kea | touch x'", "pergunta"),
+    ("ssh svr@192.0.2.1 'cd /etc/kea/.? && touch passwd'", "pergunta"),
+    ("ssh svr@192.0.2.1 'cd /etc/kea && sudo -D /etc touch passwd'", "pergunta"),
+    ("ssh svr@192.0.2.1 '! cd /etc/kea && touch x'", "pergunta"),
+    ("rsync -e 'ssh -vp 2222' docs/x.md svr@192.0.2.1:/etc/kea/x", "pergunta"),
+    ("RSYNC_RSH='ssh -p 2222' rsync docs/x.md svr@192.0.2.1:/etc/kea/x", "pergunta"),
+    ("env RSYNC_RSH='ssh -l root' rsync docs/x.md svr@192.0.2.1:/etc/kea/x", "pergunta"),
+    ("rsync -e 'ssh -o BatchMode=yes' docs/x.md svr@192.0.2.1:/etc/kea/x", "libera"),
+    ("sftp svr@192.0.2.1 <<'FIM'\nput docs/x.md /etc/kea/x\nrm /etc/kea/y\nFIM", "libera"),
+    ("sftp svr@192.0.2.1 <<'FIM'\nput docs/x.md x\nFIM", "pergunta"),
+    ("ssh svr@192.0.2.1 'cd /etc; touch /etc/kea/x'", "libera"),
+    ("ssh svr@192.0.2.1 'touch /etc/kea/{a,../passwd}'", "pergunta"),
+    ("ssh svr@192.0.2.1 'touch /etc/kea/*'", "pergunta"),
+    ("scp -o BatchMode=yes docs/x.md svr@192.0.2.1:/etc/kea/x", "libera"),
+    ("rsync -e 'ssh -o HostName=outro' docs/x.md svr@192.0.2.1:/etc/kea/x", "pergunta"),
+))
+com_excecoes("remoto svr@192.0.2.1 /etc/*\nliberar tudo\n", (
+    ("ssh svr@192.0.2.1 'touch /etc/x'", "bloqueia"),
+    ("git status", "libera"),
+))
+
+# Com mais de um motivo, a confirmação mostra todos.
+dados = entrada("claude", "bash", "ssh servidor 'touch /etc/a; rm -rf /srv'")
+antigo, mostrado = guarda._perguntar, []
+guarda._perguntar = mostrado.append
+rodar("claude", dados)
+guarda._perguntar = antigo
+confere("confirmação com os dois motivos", True, bool(mostrado) and "servidor" in mostrado[0] and "rm recursivo" in mostrado[0])
+# Apelido de uma letra: no Windows, "s:" é uma unidade de disco.
+if not WINDOWS:
+    confere("apelido de uma letra", "pergunta", rodar("claude", entrada("claude", "bash", "scp docs/x.md s:/etc/x")))
 
 # Edição comum cujo texto cita um patch: vale o arquivo editado.
 for arquivo, esperado in ((".env", "bloqueia"), ("../fora.md", "bloqueia"), ("docs/x.md", "libera")):
@@ -432,7 +577,7 @@ for agente in ACOES:
     for codigo, esperado in (
         ('await require("fs").promises.readFile(".env", "utf8")', "bloqueia"),
         ('require("child_process").execSync("git add -A")', "bloqueia"),
-        ('require("child_process").execSync("git push --force")', "pergunta" if agente == "claude" else "bloqueia"),
+        ('require("child_process").execSync("git push --force")', "pergunta" if agente in PERGUNTAM else "bloqueia"),
         ('const modo = process.env.MODO; console.log(modo)', "libera"),
     ):
         confere(f"{agente}, mcp: {codigo}", esperado, rodar(agente, mcp(agente, codigo)))

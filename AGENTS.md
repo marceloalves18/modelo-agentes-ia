@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> **Modelo:** v2.7 (2026-12-25), de `modelo-agentes-ia`. **Não apague esta linha**: ela diz de qual versão do modelo o projeto saiu.
+> **Modelo:** v2.8 (2026-12-26), de `modelo-agentes-ia`. **Não apague esta linha**: ela diz de qual versão do modelo o projeto saiu.
 >
 > **Projeto novo:** preencha as seções marcadas com `<!-- PREENCHER -->` (aqui e no `README.md`) e apague esta linha. O `scripts/verificar.sh` avisa enquanto restar alguma.
 
@@ -107,6 +107,7 @@ As regras acima são o **porquê**; estas ferramentas são a **garantia**. Elas 
 
 O que cada camada bloqueia e para quem vale: [`docs/procedimentos/protecoes-automaticas.md`](./docs/procedimentos/protecoes-automaticas.md). Resumo: o pre-commit (depois do setup) e o GitHub Actions valem para qualquer agente; Claude Code, Codex, Antigravity (`agy`), Copilot CLI e opencode têm ainda hooks que bloqueiam antes da ação, todos com a mesma lógica (`protecoes/guarda.py`).
 
+- **Escrita em servidor** (`ssh`, `scp`, `rsync`, `sftp`): o hook pede confirmação, ou bloqueia onde o agente não sabe perguntar. O usuário libera destinos e caminhos no [`.excecoes-guarda`](./.excecoes-guarda), que é do projeto.
 - **Commit autorizado de um `dado`:** só com ordem explícita do usuário para aquele commit, e então `PERMITIR_DADOS=1 git commit …`. Não existe exceção para `segredo`.
 - **Falha no GitHub Actions** (✗ vermelho no commit): o problema já está no remoto. Corrija com um commit novo; se for segredo, **troque o segredo** (ele já vazou para o histórico) antes de qualquer outra coisa, e avise o usuário.
 - **GitHub:** em *Settings → Branches*, proteja a branch principal; em *Settings → Code security*, ligue o *secret scanning* e a *push protection* se o plano da conta permitir em repositório privado. <!-- PREENCHER: registrar aqui o que foi ligado. -->
@@ -137,6 +138,7 @@ Detalhes de cada área ficam em `docs/modulos/` e são lidos **só quando a tare
 ├── LICENSE                   MIT do modelo (o projeto apaga ou troca)
 ├── CONTEXT.md                pendências entre sessões (quando houver)
 ├── .caminhos-protegidos      segredos e dados reais (lista única)
+├── .excecoes-guarda          escritas em servidor liberadas neste projeto
 ├── .env.exemplo              nomes das variáveis de ambiente, sem valores
 ├── .githooks/                hooks de git versionados
 ├── .gitattributes            scripts sempre com final de linha LF (Windows)

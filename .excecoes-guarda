@@ -1,0 +1,18 @@
+# Exceções deste projeto aos hooks dos agentes (protecoes/guarda.py). O arquivo é do projeto:
+# as atualizações do modelo não o substituem, e alterá-lo pede confirmação.
+#
+# Por padrão, toda escrita em servidor (ssh, scp, rsync, sftp) pede confirmação; onde o agente
+# não sabe perguntar, é bloqueada. Para liberar sem confirmação, uma linha por destino e caminho:
+#
+#   remoto <destino> <caminho>
+#
+# <destino>: exatamente como no comando (usuario@maquina e maquina são entradas diferentes).
+# <caminho>: absoluto ou começado em ~/ ; * casa qualquer coisa, inclusive /.
+#
+# Só vale para caminho escrito por inteiro no comando (/... ou ~/...), sem * ? [ {, e sem porta ou
+# usuário trocados (-p, -l, -o).
+#
+# Não libera: segredo, memória de agente, comando destrutivo nem gravação nesta máquina.
+#
+# Exemplo:
+# remoto admin@192.0.2.10 /etc/meu-servico/*

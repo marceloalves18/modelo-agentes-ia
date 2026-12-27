@@ -4,8 +4,10 @@
 
 Uso (sempre pelo protecoes/iniciar.sh): guarda.py claude|codex|agy|copilot|opencode
 
+Escrita em servidor (ssh, scp, rsync, sftp) pede confirmação, salvo se declarada no .excecoes-guarda.
+
 Bloqueio: código 2 com o motivo no stderr. No agy: JSON no stdout e código 0, porque para ele
-qualquer outro código libera a ação. Confirmação do usuário: só no Claude; nos outros, bloqueio.
+qualquer outro código libera a ação. Confirmação do usuário: no Claude e no Copilot; nos outros, bloqueio.
 
 Como funciona: o comando é separado em instruções e palavras como o shell faria (_LeitorBash e
 _LeitorPowerShell), e cada instrução é examinada (_Exame). Nada é procurado no texto solto: por isso
@@ -16,7 +18,9 @@ Só a biblioteca padrão, para funcionar em qualquer máquina com Python 3.8 ou 
 import fnmatch
 import json
 import os
+import posixpath
 import re
+import socket
 import sys
 import tempfile
 
@@ -36,6 +40,7 @@ if os.name == "nt":
 # Arquivos que enfraquecem as proteções se alterados: pedem confirmação.
 _PROTECOES = (
     ".caminhos-protegidos",
+    ".excecoes-guarda",
     ".githooks/*",
     ".git/config",
     ".git/hooks/*",
@@ -67,6 +72,10 @@ def _bloquear(motivo):
 
 
 def _perguntar(motivo):
+    # No agy, "force_ask" não serve: com --dangerously-skip-permissions ele executa sem perguntar.
+    if _agente == "copilot":
+        print(json.dumps({"permissionDecision": "ask", "permissionDecisionReason": motivo}, ensure_ascii=False))
+        sys.exit(0)
     if _agente != "claude":
         _bloquear(f"{motivo} Aqui o hook não pede confirmação: mostre a ação ao usuário e deixe que ele a faça.")
     saida = {
@@ -181,6 +190,55 @@ def _toca_protecao(relativo):
     if relativo == "." or any(_casa_nome(relativo, padrao) for padrao in _PROTECOES):
         return True
     return any(_casa_nome(padrao, relativo.replace("[", "[[]") + "/*") for padrao in _PROTECOES)
+
+
+# --- Servidor (ssh) --------------------------------------------------------
+# Lá não dá para resolver link nem variável: o caminho vale como está escrito.
+_MEMORIA_REMOTA = re.compile(r"(?:^|/)(?:\.claude|\.gemini|\.codex|\.copilot|\.config/opencode|\.local/share/opencode)(?:/|$)")
+
+
+def _excecoes():
+    """(pares (destino, padrão), mensagem de erro) do .excecoes-guarda."""
+    pares = []
+    try:
+        with open(os.path.join(_RAIZ, ".excecoes-guarda"), encoding="utf-8") as arquivo:
+            for numero, linha in enumerate(arquivo, 1):
+                partes = linha.split()
+                if not partes or partes[0].startswith("#"):
+                    continue
+                if len(partes) != 3 or partes[0] != "remoto" or not partes[2].startswith(("/", "~/")):
+                    return [], f"linha {numero} inválida no .excecoes-guarda (formato: remoto <destino> </caminho ou ~/caminho>)"
+                pares.append((partes[1], partes[2]))
+    except FileNotFoundError:
+        pass
+    return pares, None
+
+
+def _esta_maquina(host):
+    host = host.lower().rstrip(".")
+    nomes = {"localhost", "ip6-localhost", "::1", "0.0.0.0"}
+    proprio = socket.gethostname().lower()
+    nomes |= {proprio, proprio.split(".")[0], proprio.split(".")[0] + ".local"}
+    return host in nomes or bool(re.fullmatch(r"127(?:\.\d+){1,3}", host))
+
+
+def _host(destino):
+    """O nome da máquina em usuario@maquina ou ssh://usuario@maquina:porta."""
+    uri = re.match(r"(?:ssh|sftp|scp|rsync)://([^/]*)", destino)
+    host = (uri[1] if uri else destino).rsplit("@", 1)[-1]
+    if host.startswith("["):
+        return host[1:].partition("]")[0]
+    return host.partition(":")[0] if uri else host
+
+
+def _expandir_remoto(texto, variaveis):
+    def valor(achado):
+        nome = achado[3] or achado[4]
+        if nome == "HOME":
+            return "~"
+        return variaveis.get(nome, achado[0])
+
+    return _VARIAVEL.sub(valor, texto)
 
 
 # --- Leitura do comando ---------------------------------------------------
@@ -644,6 +702,8 @@ def _valores(opcoes, *nomes):
     return [valor for nome, valor in opcoes if valor and any(nome == n or (len(nome) > 3 and n.startswith(nome)) for n in nomes)]
 
 
+# Opções com valor do ssh e do sftp.
+_SSH_COM_VALOR, _SFTP_COM_VALOR = "BbcDEeFIiJLlmOoPpQRSWw", "BbcDFiJloPRSsX"
 _SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "csh", "fish")
 # Interpretadores: opções com valor, as que trazem código, e as que só têm valor colado.
 _INTERPRETES = {
@@ -668,7 +728,7 @@ _CHAVES = ("then", "do", "else", "elif", "if", "while", "until", "!", "{", "time
 _ENVOLVE = {
     "sudo": "ugpCDhrtTR", "doas": "uC", "env": "uCS", "nice": "n", "nohup": "", "command": "", "builtin": "",
     "exec": "a", "time": "fo", "timeout": "ks", "stdbuf": "ioe", "setsid": "", "ionice": "cnp", "xargs": "ILnPsdEa",
-    "wsl": "du",
+    "wsl": "du", "sshpass": "fpdP",
 }
 _ENVOLVE_LONGAS = ("user", "group", "signal", "kill-after", "max-args", "max-procs", "delimiter", "arg-file", "unset",
                    "chdir", "adjustment")
@@ -678,7 +738,7 @@ _GRAVA_NO_ULTIMO = {
     "cp": ("tS", ("target-directory", "suffix")), "mv": ("tS", ("target-directory", "suffix")),
     "ln": ("tS", ("target-directory", "suffix")),
     "install": ("mogtS", ("mode", "owner", "group", "target-directory", "suffix")),
-    "rsync": ("efBTM", ("rsh", "exclude", "include", "filter", "exclude-from", "include-from", "files-from")),
+    "rsync": ("efBTM", ("rsh", "rsync-path", "exclude", "include", "filter", "exclude-from", "include-from", "files-from")),
     "scp": ("PiFcloSJ", ()),
 }
 _GRAVA_EM_TODOS = {
@@ -768,9 +828,18 @@ class _Estado:
         self.visitadas = [cwd]  # um cd pode falhar ou nem rodar: segredo é conferido a partir de todas
         self.incerta = None  # pasta anterior, se o último cd foi para uma que não existe
         self.variaveis = dict(variaveis or {})
+        self.remoto = None  # destino do ssh; None: esta máquina
+        self.sem_excecao = False  # o destino real pode não ser o escrito (-o HostName)
+
+    @classmethod
+    def no_servidor(cls, destino, sem_excecao=False):
+        estado = cls("~")  # cwd None: pasta que só se conhece lá
+        estado.remoto, estado.sem_excecao = destino, sem_excecao
+        return estado
 
     def copia(self):
         novo = _Estado(self.cwd, self.variaveis)
+        novo.remoto, novo.sem_excecao = self.remoto, self.sem_excecao
         novo.pilha, novo.visitadas, novo.incerta = list(self.pilha), self.visitadas, self.incerta
         return novo
 
@@ -796,7 +865,7 @@ class _Exame:
 
     def concluir(self):
         if self.confirmar:
-            _perguntar(self.confirmar[0])
+            _perguntar(" ".join(dict.fromkeys(self.confirmar)))
 
     # Arquivos
     def segredo(self, absoluto):
@@ -823,6 +892,41 @@ class _Exame:
                 )
         elif any(_casa_nome(relativo, p) for p in _PROTECOES):
             self.muda_protecao(relativo)
+
+    def segredo_remoto(self, caminho):
+        partes = [p for p in posixpath.normpath(caminho).split("/") if p not in ("", ".", "..", "~")]
+        for inicio in range(len(partes)):
+            padrao = _segredo("/".join(partes[inicio:]), self.regras)
+            if padrao:
+                _bloquear(
+                    f"'{caminho}' no servidor é segredo (padrão '{padrao}' em .caminhos-protegidos): "
+                    "não pode ser lido, exibido nem alterado por agente ([R-PROTEGIDOS])."
+                )
+
+    def escreve_remoto(self, caminho, estado):
+        """`caminho`: como escrito no comando, ou None se só se conhece ao rodar."""
+        absoluto = None
+        if caminho is not None and (caminho.startswith(("/", "~")) or estado.cwd is not None):
+            junto = caminho if caminho.startswith(("/", "~")) else posixpath.join(estado.cwd, caminho)
+            absoluto = posixpath.normpath(junto)
+            if _MEMORIA_REMOTA.search(absoluto):
+                _bloquear(f"gravação na memória de um agente no servidor ({absoluto}) ([R-MEMORIA]).")
+            self.segredo_remoto(absoluto)
+            if caminho.endswith("/"):
+                absoluto += "/"
+        pares, erro = _excecoes()
+        if erro:
+            _bloquear(f"{erro}. Mostre ao usuário.")
+        # A exceção só vale para caminho escrito por inteiro: a pasta em que o servidor está não dá
+        # para saber (cd que falha, sudo -D, env -C), e curinga e chaves ele expande depois.
+        duvidoso = caminho is not None and (not caminho.startswith(("/", "~/")) or re.search(r"[{*?\[]", caminho))
+        if absoluto and not estado.sem_excecao and not duvidoso:
+            if any(destino == estado.remoto and fnmatch.fnmatchcase(absoluto, padrao) for destino, padrao in pares):
+                return
+        self.confirmar.append(
+            f"Escrever no servidor '{estado.remoto}' ({absoluto or 'destino que o hook não consegue ver'}) — "
+            "confirme com o usuário ([R-DESTRUTIVO]). Para liberar de vez, o usuário declara no .excecoes-guarda."
+        )
 
     def muda_protecao(self, relativo):
         self.confirmar.append(f"Alterar '{relativo}' muda as proteções do projeto. Confirma?")
@@ -855,6 +959,9 @@ class _Exame:
     # Palavras do comando
     def resolver(self, palavra, estado, powershell):
         """O caminho com as variáveis trocadas, ou None se parte dele só se conhece ao rodar."""
+        if estado.remoto:
+            caminho = _expandir_remoto(palavra, estado.variaveis)
+            return None if _DESCONHECIDO in caminho or "$" in caminho else caminho
         caminho = _expandir(palavra, estado.cwd, estado.variaveis, powershell)
         if powershell:
             caminho = caminho.replace("\\", "/")
@@ -875,6 +982,11 @@ class _Exame:
                 self.le_caminho(candidato.lstrip("@"), estado, powershell)
 
     def le_caminho(self, texto, estado, powershell):
+        if estado.remoto:
+            caminho = _expandir_remoto(texto, estado.variaveis)
+            if caminho and "\n" not in caminho:
+                self.segredo_remoto(caminho)
+            return
         caminho = _expandir(texto, estado.cwd, estado.variaveis, powershell)
         if powershell:
             caminho = caminho.replace("\\", "/")
@@ -895,6 +1007,9 @@ class _Exame:
         if destino and destino.lower() in _DESCARTE:
             return
         caminho = self.resolver(destino, estado, powershell) if destino else None
+        if estado.remoto:
+            self.escreve_remoto(caminho, estado)
+            return
         if caminho is None:
             if powershell:
                 _bloquear("não dá para saber onde este comando grava: escreva o caminho do destino por extenso ([R-FORA-DO-REPO]).")
@@ -910,7 +1025,7 @@ class _Exame:
     def copia_para(self, destino, origens, estado, powershell):
         """Destino que é pasta: o arquivo atingido é destino/nome-da-origem."""
         pasta = self.resolver(destino, estado, powershell) if destino else None
-        if pasta is None:
+        if pasta is None or estado.remoto:
             return
         absoluto = _absoluto(pasta, estado.cwd)
         relativo = _relativo_ao_repo(absoluto)
@@ -926,6 +1041,9 @@ class _Exame:
 
     def apaga(self, alvo, estado, powershell):
         caminho = self.resolver(alvo, estado, powershell)
+        if estado.remoto:  # apagar também é escrever no servidor
+            self.escreve_remoto(caminho, estado)
+            return
         relativo = _relativo_ao_repo(_absoluto(caminho, estado.cwd)) if caminho else None
         if relativo and _toca_protecao(relativo):
             self.muda_protecao(relativo)
@@ -939,6 +1057,13 @@ class _Exame:
             if not palavra or palavra.startswith("-"):
                 continue
             todas = self.regras
+            if estado.remoto:
+                self.regras = todas if palavra in aspas else exatas
+                try:
+                    self.segredo_remoto(palavra)
+                finally:
+                    self.regras = todas
+                continue
             for cwd in dict.fromkeys(estado.visitadas):
                 absoluto = _absoluto(palavra, cwd)
                 self.regras = todas if palavra in aspas or (_local(absoluto) and os.path.isfile(absoluto)) else exatas
@@ -1005,6 +1130,8 @@ class _Exame:
             if not (anterior.startswith("-") and anterior.lstrip("-") in codigo):  # node -e "...": é com programa()
                 self.le_palavra(palavra, estado, powershell)
         palavras = self.desembrulhar(palavras, ins, estado, powershell)
+        if palavras and estado.remoto and (_DESCONHECIDO in palavras[0] or "$" in palavras[0]):
+            self.confirmar.append(f"Rodar no servidor '{estado.remoto}' um comando que o hook não consegue ver — confirme ([R-DESTRUTIVO]).")
         if palavras:
             self.executar(_nome(palavras[0]), palavras[1:], ins, estado, powershell, palavras[0])
 
@@ -1041,7 +1168,8 @@ class _Exame:
             if _DESCONHECIDO in valor:
                 estado.variaveis.pop(nome, None)
             else:
-                estado.variaveis[nome] = _expandir(valor, estado.cwd, estado.variaveis)
+                estado.variaveis[nome] = (_expandir_remoto(valor, estado.variaveis) if estado.remoto
+                                          else _expandir(valor, estado.cwd, estado.variaveis))
         return palavras
 
     def desembrulhar(self, palavras, ins, estado, powershell):
@@ -1075,7 +1203,8 @@ class _Exame:
             if nome == "timeout" and palavras:
                 palavras.pop(0)
             while palavras and nome in ("sudo", "env") and re.match(r"\w+=", palavras[0]):
-                palavras.pop(0)
+                variavel, _, valor = palavras.pop(0).partition("=")
+                estado.variaveis[variavel] = valor
             if nome == "xargs" and not recebeu:
                 recebeu = True  # uma vez só: "echo xargs | xargs" não teria fim
                 palavras = palavras + [_palavra([p]) for p in (self.entrada(ins) or "").split()]
@@ -1123,11 +1252,10 @@ class _Exame:
         elif nome == "su":
             for texto in _valores(_opcoes(argumentos, "cgGsw", ("command",))[0], "c", "command"):
                 self.comando(texto, estado.copia(), False)
-        elif nome in ("ssh", "watch"):
-            soltos = self.apos_opcoes(argumentos, "bcDEeFIiJLlmOopQRSWw" if nome == "ssh" else "n")
-            self.comando(" ".join(soltos[1:] if nome == "ssh" else soltos), estado.copia(), False)
-            if nome == "ssh" and entrada:
-                self.comando(entrada, estado.copia(), False)
+        elif nome in ("ssh", "sftp"):
+            self.ssh(nome, argumentos, ins, entrada, estado)
+        elif nome == "watch":
+            self.comando(" ".join(self.apos_opcoes(argumentos, "n")), estado.copia(), False)
         elif nome in ("powershell", "pwsh"):
             self.powershell(argumentos, entrada, estado)
         elif nome == "cmd":
@@ -1150,7 +1278,10 @@ class _Exame:
                     self.grava(alvo, estado, powershell)
         elif nome in ("apply_patch", "applypatch"):
             for caminho in _PATCH_ARQUIVO.findall("\n".join(argumentos + [entrada or ""])):
-                self.arquivo(caminho, estado.cwd, True)
+                if estado.remoto:
+                    self.grava(caminho, estado, False)
+                else:
+                    self.arquivo(caminho, estado.cwd, True)
         elif nome in ("cd", "chdir", "pushd", "set-location", "sl", "push-location"):
             if powershell:
                 nomeados, soltos = _parametros_powershell(argumentos)
@@ -1160,6 +1291,12 @@ class _Exame:
             destino = soltos[-1] if soltos else ("" if powershell or nome == "pushd" else "~")
             if destino == "-":
                 estado.volta()
+            elif estado.remoto:
+                caminho = self.resolver(destino, estado, powershell)
+                if caminho and not caminho.startswith(("/", "~")):
+                    caminho = None if estado.cwd is None else posixpath.join(estado.cwd, caminho)
+                estado.pilha.append(estado.cwd)
+                estado.cwd = caminho
             else:
                 caminho = self.resolver(destino, estado, powershell)
                 if caminho:
@@ -1177,11 +1314,216 @@ class _Exame:
     @staticmethod
     def desconhecido(nome):
         """O comando não tem exame próprio nem é dos que só recebem dados."""
-        examinados = _SHELLS + ("eval", "iex", "invoke-expression", "su", "ssh", "watch", "powershell", "pwsh", "cmd", "find",
+        examinados = _SHELLS + ("eval", "iex", "invoke-expression", "su", "ssh", "sftp", "watch", "powershell", "pwsh", "cmd", "find",
                                 "apply_patch", "applypatch", "cd", "chdir", "pushd", "popd", "set-location", "sl",
                                 "push-location", "pop-location")
         return not (nome in examinados or nome in _SO_DADOS or _PS_APELIDOS.get(nome) in _SO_DADOS
                     or re.sub(r"[\d.]+$", "", nome) in _INTERPRETES)
+
+    @staticmethod
+    def ler_opcoes(argumentos, com_valor):
+        """(opções, destino, resto) no estilo do ssh, que aceita opções também depois do destino."""
+        fila, opcoes, destino = list(argumentos), [], None
+        while fila:
+            a = fila.pop(0)
+            if a == "--":
+                destino = destino or (fila.pop(0) if fila else None)
+                break
+            if a.startswith("-") and len(a) > 1:
+                for k, letra in enumerate(a[1:], 2):
+                    if letra in com_valor:
+                        opcoes.append((letra, a[k:] or (fila.pop(0) if fila else "")))
+                        break
+                    opcoes.append((letra, ""))
+            elif destino is None:
+                destino = a
+            else:
+                fila.insert(0, a)
+                break
+        return opcoes, destino, fila
+
+    def ssh(self, nome, argumentos, ins, entrada, estado):
+        """ssh e sftp: as opções que rodam aqui são examinadas aqui; o resto, como coisa do servidor."""
+        opcoes, destino, fila = self.ler_opcoes(argumentos, _SSH_COM_VALOR if nome == "ssh" else _SFTP_COM_VALOR)
+        desviado, comandos_la = self.opcoes_ssh(nome, opcoes, estado)
+        usuario = next((v for letra, v in opcoes if letra == "l"), None) if nome == "ssh" else None
+        if destino is None:
+            return
+        if usuario:  # o -l vale sobre o "usuario@"
+            if "@" in destino:
+                desviado = True
+            else:
+                destino = f"{usuario}@{destino}"
+        arquivo = ""
+        if nome == "sftp" and not re.match(r"sftp://", destino):
+            destino, _, arquivo = destino.partition(":")
+        alvos = []
+        if not estado.remoto and _esta_maquina(_host(destino)):  # lá o comando parte da pasta pessoal
+            alvos.append(estado.copia())
+            alvos[0].muda(os.path.expanduser("~"))
+        # Com porta, -J ou HostName, "localhost" pode ser um túnel para outra máquina: vale como as duas.
+        if not alvos or desviado:
+            alvos.append(_Estado.no_servidor(destino, desviado))
+        if nome == "sftp":
+            if arquivo:  # "sftp maquina:arquivo destino" baixa para cá
+                self.segredo_remoto(arquivo)
+                baixado = fila[0] if fila else posixpath.basename(arquivo.rstrip("/"))
+                if baixado:
+                    self.grava(baixado, estado, False)
+                    self.copia_para(baixado, [arquivo], estado, False)
+            for alvo in alvos:
+                self.sftp(opcoes, ins, entrada, estado, alvo)
+            return
+        comando = " ".join(fila)
+        for alvo in alvos:
+            for texto in comandos_la + ([comando] if comando else []):
+                self.comando(texto, alvo.copia(), False)
+        if comando and self.so_recebe_dados(comando, alvos[0]):  # "ssh h tee x": o que entra é conteúdo
+            return
+        if entrada:
+            for alvo in alvos:
+                self.comando(entrada, alvo.copia(), False)
+        elif ins.anterior or ins.le:
+            self.confirmar.append(f"Rodar em '{destino}' um texto que o hook não consegue ver — confirme ([R-DESTRUTIVO]).")
+
+    def so_recebe_dados(self, comando, estado):
+        """Todas as instruções do comando tratam a entrada como dado? Na dúvida, não."""
+        fila = list(_separar(comando, False))
+        while fila:
+            item = fila.pop(0)
+            if isinstance(item, list):
+                fila += item
+                continue
+            palavras = self.desembrulhar(list(item.palavras), _Instrucao(), estado.copia(), False)
+            if item.dentro or not palavras or any(_nome(p) == "xargs" for p in item.palavras):
+                return False  # "sudo -s" abre um shell; o xargs transforma a entrada em argumentos
+            if _nome(palavras[0]) not in _SO_DADOS or _nome(palavras[0]) in ("for", "case", "select"):
+                return False
+        return True
+
+    def sftp(self, opcoes, ins, entrada, estado, alvo):
+        """As linhas de um lote do sftp: "!" roda aqui; put, rm etc. gravam lá; get grava aqui."""
+        local = not alvo.remoto
+        if not local and (any(letra == "b" for letra, _ in opcoes) or (entrada is None and (ins.anterior or ins.le))):
+            self.escreve_remoto(None, alvo)
+        aqui = estado.copia()
+        for linha in (entrada or "").splitlines():
+            linha = linha.strip().lstrip("-@").strip()
+            if linha.startswith("!"):
+                self.comando(linha[1:], aqui.copia(), False)
+                continue
+            palavras = [p.strip("'\"") for p in re.findall(r"\"[^\"]*\"|'[^']*'|\S+", linha)]
+            if not palavras:
+                continue
+            verbo, caminhos = palavras[0].lower(), [p for p in palavras[1:] if not p.startswith("-")]
+            for caminho in caminhos:
+                self.segredo_remoto(caminho)
+                self.le_caminho(caminho, aqui, False)
+            if verbo == "lcd" and caminhos:
+                aqui.muda(_absoluto(caminhos[0], aqui.cwd))
+            elif verbo == "lmkdir":
+                for caminho in caminhos:
+                    self.grava(caminho, aqui, False)
+            elif verbo in ("get", "mget", "reget") and caminhos:
+                self.grava(caminhos[1] if len(caminhos) > 1 else posixpath.basename(caminhos[0]) or ".", aqui, False)
+            elif verbo in ("put", "mput", "reput", "rm", "rmdir", "rename", "mkdir", "chmod", "chown", "chgrp", "ln",
+                           "symlink", "cp", "copy"):
+                if verbo in ("put", "mput", "reput"):
+                    gravados = caminhos[1:2] or [None]
+                elif verbo in ("chmod", "chown", "chgrp"):
+                    gravados = caminhos[1:] or [None]
+                else:
+                    gravados = caminhos or [None]
+                for gravado in gravados:
+                    if local:
+                        self.grava(gravado or ".", alvo, False)
+                    else:
+                        self.escreve_remoto(gravado, alvo)
+
+    def opcoes_ssh(self, nome, opcoes, estado):
+        """O que roda ou grava nesta máquina. Devolve (o destino real pode não ser o escrito,
+        comandos que as opções mandam para o servidor)."""
+        desviado, comandos_la = self.desvia(nome, opcoes), []
+        for letra, valor in opcoes:
+            if letra == "E" and nome == "ssh":
+                self.grava(valor, estado, False)
+            elif letra == "o":
+                opcao = re.match(r"\s*(\w+)(?:\s*=\s*|\s+)(.*)", valor, re.DOTALL)
+                chave = opcao[1].lower() if opcao else ""
+                if chave in ("proxycommand", "localcommand", "knownhostscommand") and opcao[2] != "none":
+                    self.comando(opcao[2], estado.copia(), False)
+                elif chave == "remotecommand" and opcao[2] != "none":
+                    comandos_la.append(opcao[2])
+        return desviado, comandos_la
+
+    @staticmethod
+    def desvia(nome, opcoes):
+        """Alguma opção faz o destino ou o usuário reais poderem ser outros?"""
+        letras = {"ssh": "FJp", "sftp": "FJPS", "scp": "FJPS"}[nome]  # no scp e no sftp, -p é outra coisa
+        return any(
+            letra in letras or (letra == "o" and re.match(r"\s*(?:hostname|proxycommand|proxyjump|user|port)\b", valor, re.IGNORECASE))
+            for letra, valor in opcoes
+        )
+
+    def transporte_desvia(self, texto):
+        """O -e do rsync (ou RSYNC_RSH): só um ssh sem opção de desvio deixa o destino como escrito."""
+        instrucoes = _separar(texto, False)
+        palavras = instrucoes[0].palavras if instrucoes and not isinstance(instrucoes[0], list) else []
+        if not palavras or _nome(palavras[0]) != "ssh":
+            return True
+        opcoes = self.ler_opcoes(palavras[1:], _SSH_COM_VALOR)[0]
+        return self.desvia("ssh", opcoes) or any(letra == "l" for letra, _ in opcoes)
+
+    @staticmethod
+    def parte_remota(argumento):
+        """(máquina, caminho) de um argumento de scp ou rsync que aponta para outra máquina, ou None."""
+        uri = re.match(r"(?:scp|rsync)://([^/]+)(?:/(.*))?$", argumento)
+        if uri:  # na URI, "maquina/x" é relativo; "maquina//x" é absoluto
+            return uri[1], uri[2] or "."
+        nome = r"[^/\\:]{2,}" if os.name == "nt" else r"[^/\\:-][^/\\:]*"  # no Windows, "c:" é o disco
+        achado = re.match(rf"({nome}|[^/\\]*\[[^\]]+\]):(.*)$", argumento, re.DOTALL)
+        return (achado[1], achado[2].lstrip(":") or ".") if achado else None
+
+    def copia_remota(self, nome, argumentos, opcoes, soltos, destino, estado):
+        """scp e rsync: o que o ssh deles roda aqui e o que acontece nos servidores. Devolve True se o
+        destino não é um arquivo desta pasta (já foi examinado)."""
+        desviado, rsync_path = False, []
+        if nome == "scp":
+            desviado = self.opcoes_ssh(nome, opcoes, estado)[0]
+        else:
+            rsync_path = _valores(opcoes, "rsync-path")
+            transportes = _valores(opcoes, "e", "rsh") or [v for v in [estado.variaveis.get("RSYNC_RSH")] if v]
+            for transporte in transportes:
+                self.comando(transporte, estado.copia(), False)
+                desviado = desviado or self.transporte_desvia(transporte)
+        apaga_origem = nome == "rsync" and "--remove-source-files" in argumentos
+        for origem in soltos:
+            partes = self.parte_remota(origem)
+            if not partes:
+                continue
+            self.segredo_remoto(partes[1])
+            servidor = _Estado.no_servidor(partes[0], desviado)
+            for comando_la in rsync_path:
+                self.comando(comando_la, servidor.copia(), False)
+            if apaga_origem:
+                self.escreve_remoto(partes[1], servidor)
+                self.destrutivo(f"rsync apagando arquivos em '{partes[0]}'")
+        partes = self.parte_remota(destino)
+        if not partes:
+            return False
+        maquina, caminho = partes
+        self.segredo_remoto(caminho)
+        if not estado.remoto and _esta_maquina(_host(maquina)):  # relativo: parte da pasta pessoal
+            self.grava(caminho if caminho.startswith(("/", "~", "$")) else "~/" + caminho, estado, False)
+            if not desviado:
+                return True
+        servidor = _Estado.no_servidor(maquina, desviado)
+        for comando_la in rsync_path:
+            self.comando(comando_la, servidor.copia(), False)
+        self.grava(caminho, servidor, False)
+        if nome == "rsync" and any(a.startswith("--delete") or a in ("--del", "--remove-source-files") for a in argumentos):
+            self.destrutivo(f"rsync apagando arquivos em '{maquina}'")
+        return True
 
     @staticmethod
     def apos_opcoes(argumentos, com_valor):
@@ -1322,7 +1664,13 @@ class _Exame:
             if nome == "mv":
                 for origem in soltos:
                     self.apaga(origem, estado, powershell)
-            if destino is None or (nome in ("rsync", "scp") and re.match(r"[^/\\]{2,}:", destino)):
+            if nome in ("rsync", "scp"):
+                if destino is None:
+                    self.copia_remota(nome, argumentos, opcoes, soltos, "", estado)
+                    return
+                if self.copia_remota(nome, argumentos, opcoes, soltos, destino, estado):
+                    return
+            if destino is None:
                 return
             self.grava(destino, estado, powershell)
             self.copia_para(destino, soltos, estado, powershell)

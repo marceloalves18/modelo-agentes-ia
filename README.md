@@ -82,6 +82,7 @@ O projeto é usado em mais de uma máquina, por mais de uma pessoa e com mais de
 - **Regras de trabalho:** estão no [`AGENTS.md`](./AGENTS.md) — valem para pessoas e agentes.
 - **Sempre `git pull --rebase`** antes de começar e antes de cada push.
 - **Pendências entre sessões** ficam no `CONTEXT.md`; **planos em andamento** em `docs/planejamentos/`. Nada fica só na memória de um agente ou numa conversa.
+- **Escrita em servidor** por `ssh` pede confirmação ou é bloqueada; as liberadas do projeto ficam no [`.excecoes-guarda`](./.excecoes-guarda).
 - **Segredos e dados reais** estão listados em [`.caminhos-protegidos`](./.caminhos-protegidos); o pre-commit não deixa commitá-los.
 - **Verificação:** `scripts/verificar.sh` — o mesmo comando para todo mundo.
 
