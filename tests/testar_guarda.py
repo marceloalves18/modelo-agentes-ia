@@ -211,6 +211,11 @@ CASOS = [
     ("bash", "sshpass -p x scp docs/x.md servidor:/etc/x", "pergunta"),
     ("bash", "rsync -a --delay-updates servidor:/etc/a docs/", "libera"),
     ("bash", "scp docs/x.md scp://servidor/etc/x", "pergunta"),
+    ("bash", "cat docs/x.md | (ssh servidor bash)", "pergunta"),
+    ("bash", "{ ssh servidor bash; } < docs/x.md", "pergunta"),
+    ("bash", "exec < docs/x.md; ssh servidor bash", "pergunta"),
+    ("bash", "ssh servidor bash <>docs/x.md", "pergunta"),
+    ("bash", "ssh servidor bash <&3", "pergunta"),
     # ssh: o que nada libera
     ("bash", "ssh servidor 'cat /srv/app/.env'", "bloqueia"),
     ("bash", "ssh servidor 'echo x > ~/.claude/notas.md'", "bloqueia"),
@@ -508,7 +513,7 @@ def com_excecoes(texto, casos):
 
 com_excecoes("# comentário\nremoto svr@192.0.2.1 /etc/kea/*\nremoto servidor ~/backup/*\n", (
     ("ssh svr@192.0.2.1 'sudo cp -a /etc/kea/a.conf /etc/kea/a.conf.bak'", "libera"),
-    ("ssh -l svr 192.0.2.1 'touch /etc/kea/x'", "libera"),
+    ("ssh -l svr 192.0.2.1 'touch /etc/kea/x'", "pergunta"),
     ("scp docs/x.md svr@192.0.2.1:/etc/kea/", "libera"),
     ("ssh servidor 'mkdir -p ~/backup/a && cp /etc/hosts ~/backup/a/'", "libera"),
     ("ssh servidor 'touch backup/a'", "pergunta"),
@@ -521,6 +526,22 @@ com_excecoes("# comentário\nremoto svr@192.0.2.1 /etc/kea/*\nremoto servidor ~/
     ("ssh svr@192.0.2.1 'rm -rf /etc/kea/x'", "pergunta"),
     ("rsync -a --delete docs/ svr@192.0.2.1:/etc/kea/", "pergunta"),
     ("touch ../x", "bloqueia"),
+    ("ssh -q -n svr@192.0.2.1 'touch /etc/kea/x'", "libera"),
+    ("scp -q -p docs/x.md docs/y.md svr@192.0.2.1:/etc/kea/", "libera"),
+    ("xargs -a docs/args ssh svr@192.0.2.1 'touch /etc/kea/x'", "pergunta"),
+    ("C=' /etc/passwd'; C= ssh svr@192.0.2.1 \"touch /etc/kea/x$C\"", "pergunta"),
+    ("ssh svr@192.0.2.1 \"touch /etc/kea/x\"", "pergunta"),
+    ("sudo ssh svr@192.0.2.1 'touch /etc/kea/x'", "pergunta"),
+    ("ssh -S docs/soquete svr@192.0.2.1 'touch /etc/kea/x'", "pergunta"),
+    ("ssh -o ControlPath=docs/s svr@192.0.2.1 'touch /etc/kea/x'", "pergunta"),
+    ("ssh -R 9000:localhost:22 svr@192.0.2.1 'touch /etc/kea/x'", "pergunta"),
+    ("echo x | (ssh svr@192.0.2.1 'sudo tee /etc/kea/x')", "pergunta"),
+    ("ssh svr@192.0.2.1 'sudo tee /etc/kea/x' <&3", "pergunta"),
+    ("ssh svr@192.0.2.1 'touch /etc/kea/x' && ls", "pergunta"),
+    ("ssh svr@192.0.2.1 'echo /etc/passwd | xargs rm /etc/kea/x'", "pergunta"),
+    ("ssh svr@192.0.2.1 'X=a; X+=/../../passwd; touch /etc/kea/$X'", "pergunta"),
+    ("scp docs/* svr@192.0.2.1:/etc/kea/", "pergunta"),
+    ("scp outro:/etc/x svr@192.0.2.1:/etc/kea/", "pergunta"),
     ("ssh -l root svr@192.0.2.1 'touch /etc/kea/x'", "pergunta"),
     ("ssh -p 2222 svr@192.0.2.1 'touch /etc/kea/x'", "pergunta"),
     ("scp -P 2222 docs/x.md svr@192.0.2.1:/etc/kea/x", "pergunta"),
@@ -535,18 +556,46 @@ com_excecoes("# comentário\nremoto svr@192.0.2.1 /etc/kea/*\nremoto servidor ~/
     ("rsync -e 'ssh -vp 2222' docs/x.md svr@192.0.2.1:/etc/kea/x", "pergunta"),
     ("RSYNC_RSH='ssh -p 2222' rsync docs/x.md svr@192.0.2.1:/etc/kea/x", "pergunta"),
     ("env RSYNC_RSH='ssh -l root' rsync docs/x.md svr@192.0.2.1:/etc/kea/x", "pergunta"),
-    ("rsync -e 'ssh -o BatchMode=yes' docs/x.md svr@192.0.2.1:/etc/kea/x", "libera"),
-    ("sftp svr@192.0.2.1 <<'FIM'\nput docs/x.md /etc/kea/x\nrm /etc/kea/y\nFIM", "libera"),
+    ("rsync -e 'ssh -o BatchMode=yes' docs/x.md svr@192.0.2.1:/etc/kea/x", "pergunta"),
+    ("sftp svr@192.0.2.1 <<'FIM'\nput docs/x.md /etc/kea/x\nrm /etc/kea/y\nFIM", "pergunta"),
     ("sftp svr@192.0.2.1 <<'FIM'\nput docs/x.md x\nFIM", "pergunta"),
     ("ssh svr@192.0.2.1 'cd /etc; touch /etc/kea/x'", "libera"),
     ("ssh svr@192.0.2.1 'touch /etc/kea/{a,../passwd}'", "pergunta"),
     ("ssh svr@192.0.2.1 'touch /etc/kea/*'", "pergunta"),
-    ("scp -o BatchMode=yes docs/x.md svr@192.0.2.1:/etc/kea/x", "libera"),
+    ("scp -o BatchMode=yes docs/x.md svr@192.0.2.1:/etc/kea/x", "pergunta"),
     ("rsync -e 'ssh -o HostName=outro' docs/x.md svr@192.0.2.1:/etc/kea/x", "pergunta"),
 ))
 com_excecoes("remoto svr@192.0.2.1 /etc/*\nliberar tudo\n", (
     ("ssh svr@192.0.2.1 'touch /etc/x'", "bloqueia"),
     ("git status", "libera"),
+))
+
+# Linha "comando": libera um comando exato num destino, e nada parecido com ele.
+com_excecoes("comando svr@192.0.2.1 sudo systemctl restart kea\ncomando servidor rm -rf /srv/cache\ncomando servidor cat /srv/app/.env\n", (
+    ("ssh svr@192.0.2.1 'sudo systemctl restart kea'", "libera"),
+    ("ssh -t svr@192.0.2.1 'sudo systemctl restart kea'", "libera"),
+    ("ssh -t svr@192.0.2.1 sudo systemctl restart kea", "pergunta"),
+    ("ssh servidor 'rm -rf /srv/cache'", "libera"),
+    ("ssh outro@192.0.2.1 'sudo systemctl restart kea'", "pergunta"),
+    ("ssh svr@192.0.2.1 'sudo systemctl restart kea2'", "pergunta"),
+    ("ssh svr@192.0.2.1 'sudo systemctl restart kea; rm -rf /srv'", "pergunta"),
+    ("ssh -p 2222 svr@192.0.2.1 'sudo systemctl restart kea'", "pergunta"),
+    ("echo x | ssh svr@192.0.2.1 'sudo systemctl restart kea'", "pergunta"),
+    ("ssh svr@192.0.2.1 'sudo systemctl restart kea' <<'FIM'\nx\nFIM", "pergunta"),
+    ("ssh svr@192.0.2.1 'sudo systemctl restart kea' && rm -rf build", "pergunta"),
+    ("sudo systemctl restart kea", "pergunta"),
+    ("sudo ssh svr@192.0.2.1 'sudo systemctl restart kea'", "pergunta"),
+    ("ssh -S docs/soquete svr@192.0.2.1 'sudo systemctl restart kea'", "pergunta"),
+    ("ssh -A svr@192.0.2.1 'sudo systemctl restart kea'", "pergunta"),
+    ("xargs -a docs/args ssh servidor 'rm -rf /srv/cache'", "pergunta"),
+    ("echo x | { true; ssh svr@192.0.2.1 'sudo systemctl restart kea'; }", "pergunta"),
+    ("ssh svr@192.0.2.1 'sudo systemctl restart kea' <>docs/p", "pergunta"),
+    ("ssh svr@192.0.2.1 \"sudo systemctl restart kea\"", "pergunta"),
+    ("ssh servidor 'cat /srv/app/.env'", "bloqueia"),
+))
+com_excecoes("comando servidor\n", (
+    ("ssh servidor 'touch /etc/x'", "bloqueia"),
+    ("ssh servidor 'systemctl restart kea'", "pergunta"),
 ))
 
 # Com mais de um motivo, a confirmação mostra todos.

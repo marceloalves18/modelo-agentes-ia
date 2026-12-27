@@ -41,6 +41,10 @@ Projeto na **v1.x**: siga antes a seção [Da v1.x para a v2.0](#da-v1x-para-a-v
 3. Um commit por assunto (`[R-COMMIT]`), por exemplo `chore(modelo): atualiza proteções para o modelo v2.7`.
 4. Se vieram mudanças nos hooks, em cada máquina: no Codex, aprove-os de novo em `/hooks`; no opencode, `opencode service restart`.
 
+## Da v2.8 para a v2.9
+
+O `.excecoes-guarda` ganhou a linha `comando <destino> <comando exato>`, para liberar um comando destrutivo (reiniciar um serviço, por exemplo). E **as exceções passaram a valer só para `ssh <destino> '<comando>'` e `scp <arquivos> <destino>:<caminho>`**, sem nada em volta: na v2.8 dava para liberar mais do que o declarado. Atualize, copiando os arquivos como no passo 2; as linhas do `.excecoes-guarda` do projeto continuam valendo.
+
 ## Da v2.7 para a v2.8
 
 Na v2.8 o que vai por `ssh` deixou de ser julgado como gravação nesta máquina, e **toda escrita em servidor passa a pedir confirmação** (no Claude Code) ou a ser bloqueada (nos outros), inclusive `scp` e `rsync`, que antes passavam. Copie os arquivos como no passo 2. Quem administra servidores declara os destinos e caminhos num `.excecoes-guarda` próprio: ele é do projeto, o `comparar-modelo.sh` não o acompanha; use o do modelo como exemplo (formato em [`protecoes-automaticas.md`](./protecoes-automaticas.md)).

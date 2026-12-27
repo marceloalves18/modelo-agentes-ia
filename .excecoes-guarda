@@ -9,10 +9,23 @@
 # <destino>: exatamente como no comando (usuario@maquina e maquina são entradas diferentes).
 # <caminho>: absoluto ou começado em ~/ ; * casa qualquer coisa, inclusive /.
 #
-# Só vale para caminho escrito por inteiro no comando (/... ou ~/...), sem * ? [ {, e sem porta ou
-# usuário trocados (-p, -l, -o).
+# Uma exceção só vale quando a chamada inteira tem uma destas formas, sem nada antes, depois ou em
+# volta (sudo, xargs, variável, pipe, redirecionamento, outra opção):
 #
-# Não libera: segredo, memória de agente, comando destrutivo nem gravação nesta máquina.
+#   ssh [-t|-n|-q] <destino> '<comando>'                 (comando entre aspas simples)
+#   scp [-q|-p] <arquivos> <destino>:<caminho>           (só para "remoto")
 #
-# Exemplo:
+# "remoto": o caminho escrito por inteiro (/... ou ~/...), sem * ? [ {, e o comando sem $, crase nem
+# xargs. Não libera comando destrutivo.
+#
+# "comando": libera um comando destrutivo (reiniciar um serviço, por exemplo), com o texto inteiro
+# exatamente igual ao de dentro das aspas. O hook deixa de perguntar por ele: declare só o que o
+# agente pode rodar sem você ver.
+#
+#   comando <destino> <comando>
+#
+# Nenhuma linha libera segredo, memória de agente nem gravação nesta máquina.
+#
+# Exemplos:
 # remoto admin@192.0.2.10 /etc/meu-servico/*
+# comando admin@192.0.2.10 sudo systemctl restart meu-servico

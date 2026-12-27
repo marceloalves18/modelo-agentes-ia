@@ -198,20 +198,24 @@ _MEMORIA_REMOTA = re.compile(r"(?:^|/)(?:\.claude|\.gemini|\.codex|\.copilot|\.c
 
 
 def _excecoes():
-    """(pares (destino, padrão), mensagem de erro) do .excecoes-guarda."""
-    pares = []
+    """(caminhos, comandos, mensagem de erro) do .excecoes-guarda; os dois primeiros, pares (destino, texto)."""
+    pares, comandos = [], []
     try:
         with open(os.path.join(_RAIZ, ".excecoes-guarda"), encoding="utf-8") as arquivo:
             for numero, linha in enumerate(arquivo, 1):
-                partes = linha.split()
+                partes = linha.strip().split(None, 2)
                 if not partes or partes[0].startswith("#"):
                     continue
-                if len(partes) != 3 or partes[0] != "remoto" or not partes[2].startswith(("/", "~/")):
-                    return [], f"linha {numero} inválida no .excecoes-guarda (formato: remoto <destino> </caminho ou ~/caminho>)"
-                pares.append((partes[1], partes[2]))
+                if len(partes) == 3 and partes[0] == "comando":
+                    comandos.append((partes[1], partes[2]))
+                elif len(partes) == 3 and partes[0] == "remoto" and re.fullmatch(r"(?:/|~/)\S*", partes[2]):
+                    pares.append((partes[1], partes[2]))
+                else:
+                    return [], [], (f"linha {numero} inválida no .excecoes-guarda (formatos: remoto <destino> </caminho "
+                                    "ou ~/caminho>; comando <destino> <comando exato>)")
     except FileNotFoundError:
         pass
-    return pares, None
+    return pares, comandos, None
 
 
 def _esta_maquina(host):
@@ -239,6 +243,21 @@ def _expandir_remoto(texto, variaveis):
         return variaveis.get(nome, achado[0])
 
     return _VARIAVEL.sub(valor, texto)
+
+
+# Uma exceção só vale se a chamada inteira for uma destas formas. Qualquer coisa antes, depois ou em
+# volta (sudo, xargs, variável, pipe, outra opção) poderia mudar o que de fato vai para o servidor.
+_SSH_SIMPLES = re.compile(r"ssh(?: -[tnq])* (\w[\w.@-]*) '([^']*)'")
+_SCP_SIMPLES = re.compile(r"scp(?: -[qp])*(?: (?!-)[\w./@+,=-]+)+ (\w[\w.@-]*):((?:/|~/)[\w./@+,=-]*)")
+
+
+def _chamada_simples(texto, powershell):
+    """("ssh", destino, comando), ("scp", destino, caminho) ou None."""
+    for programa, forma in (("ssh", _SSH_SIMPLES), ("scp", _SCP_SIMPLES)):
+        achado = forma.fullmatch(texto.strip())
+        if achado and not (powershell and '"' in achado[2]):  # o PowerShell come as aspas duplas
+            return programa, achado[1], achado[2]
+    return None
 
 
 # --- Leitura do comando ---------------------------------------------------
@@ -369,9 +388,11 @@ class _LeitorBash:
             self.heredocs.append((atual, alvo, operador == "<<-"))
         elif operador == "<<<":
             atual.texto = str(alvo)
-        elif operador == "<":
+        elif operador in ("<", "<>", "<&"):
             atual.le.append(alvo)
-        elif operador != "<&" and not (operador == ">&" and re.fullmatch(r"\d*-?", alvo)):
+            if operador == "<>":
+                atual.grava.append(alvo)
+        elif not (operador == ">&" and re.fullmatch(r"\d*-?", alvo)):
             atual.grava.append(alvo)
 
     def _ler_heredocs(self):
@@ -829,17 +850,16 @@ class _Estado:
         self.incerta = None  # pasta anterior, se o último cd foi para uma que não existe
         self.variaveis = dict(variaveis or {})
         self.remoto = None  # destino do ssh; None: esta máquina
-        self.sem_excecao = False  # o destino real pode não ser o escrito (-o HostName)
 
     @classmethod
-    def no_servidor(cls, destino, sem_excecao=False):
+    def no_servidor(cls, destino):
         estado = cls("~")  # cwd None: pasta que só se conhece lá
-        estado.remoto, estado.sem_excecao = destino, sem_excecao
+        estado.remoto = destino
         return estado
 
     def copia(self):
         novo = _Estado(self.cwd, self.variaveis)
-        novo.remoto, novo.sem_excecao = self.remoto, self.sem_excecao
+        novo.remoto = self.remoto
         novo.pilha, novo.visitadas, novo.incerta = list(self.pilha), self.visitadas, self.incerta
         return novo
 
@@ -862,6 +882,8 @@ class _Exame:
     def __init__(self, regras):
         self.regras = regras
         self.confirmar = []
+        self.chamada = None  # a chamada inteira, se tiver a forma que aceita exceção
+        self.entrada_por_fora = False  # há "|" ou "<" em algum ponto da chamada
 
     def concluir(self):
         if self.confirmar:
@@ -914,13 +936,16 @@ class _Exame:
             self.segredo_remoto(absoluto)
             if caminho.endswith("/"):
                 absoluto += "/"
-        pares, erro = _excecoes()
+        pares, _, erro = _excecoes()
         if erro:
             _bloquear(f"{erro}. Mostre ao usuário.")
         # A exceção só vale para caminho escrito por inteiro: a pasta em que o servidor está não dá
         # para saber (cd que falha, sudo -D, env -C), e curinga e chaves ele expande depois.
         duvidoso = caminho is not None and (not caminho.startswith(("/", "~/")) or re.search(r"[{*?\[]", caminho))
-        if absoluto and not estado.sem_excecao and not duvidoso:
+        # No comando do ssh, "$", crase e xargs podem acrescentar destino depois desta leitura.
+        forma = self.chamada
+        fixa = forma and forma[1] == estado.remoto and (forma[0] == "scp" or not re.search(r"[$`]|\bxargs\b", forma[2]))
+        if absoluto and fixa and not duvidoso:
             if any(destino == estado.remoto and fnmatch.fnmatchcase(absoluto, padrao) for destino, padrao in pares):
                 return
         self.confirmar.append(
@@ -1363,7 +1388,7 @@ class _Exame:
             alvos[0].muda(os.path.expanduser("~"))
         # Com porta, -J ou HostName, "localhost" pode ser um túnel para outra máquina: vale como as duas.
         if not alvos or desviado:
-            alvos.append(_Estado.no_servidor(destino, desviado))
+            alvos.append(_Estado.no_servidor(destino))
         if nome == "sftp":
             if arquivo:  # "sftp maquina:arquivo destino" baixa para cá
                 self.segredo_remoto(arquivo)
@@ -1383,8 +1408,13 @@ class _Exame:
         if entrada:
             for alvo in alvos:
                 self.comando(entrada, alvo.copia(), False)
-        elif ins.anterior or ins.le:
+        elif ins.anterior or ins.le or (self.entrada_por_fora and self.le_script(comando)):
             self.confirmar.append(f"Rodar em '{destino}' um texto que o hook não consegue ver — confirme ([R-DESTRUTIVO]).")
+
+    @staticmethod
+    def le_script(comando):
+        """O comando remoto é vazio ou chama um shell: o que entrar vira comando."""
+        return not comando or any(_nome(p) in _SHELLS for p in _PONTUACAO.split(comando) if p)
 
     def so_recebe_dados(self, comando, estado):
         """Todas as instruções do comando tratam a entrada como dado? Na dúvida, não."""
@@ -1502,7 +1532,7 @@ class _Exame:
             if not partes:
                 continue
             self.segredo_remoto(partes[1])
-            servidor = _Estado.no_servidor(partes[0], desviado)
+            servidor = _Estado.no_servidor(partes[0])
             for comando_la in rsync_path:
                 self.comando(comando_la, servidor.copia(), False)
             if apaga_origem:
@@ -1517,7 +1547,7 @@ class _Exame:
             self.grava(caminho if caminho.startswith(("/", "~", "$")) else "~/" + caminho, estado, False)
             if not desviado:
                 return True
-        servidor = _Estado.no_servidor(maquina, desviado)
+        servidor = _Estado.no_servidor(maquina)
         for comando_la in rsync_path:
             self.comando(comando_la, servidor.copia(), False)
         self.grava(caminho, servidor, False)
@@ -1784,7 +1814,17 @@ def main():
     else:
         for nome in _COMANDO + (("input",) if "shell" in ferramenta or "bash" in ferramenta else ()):
             if parametros.get(nome):
-                exame.comando(parametros[nome], _Estado(cwd), _usa_powershell(ferramenta))
+                texto, powershell = parametros[nome], _usa_powershell(ferramenta)
+                exame.chamada = _chamada_simples(texto, powershell)
+                exame.entrada_por_fora = "|" in texto or "<" in texto
+                antes = len(exame.confirmar)
+                exame.comando(texto, _Estado(cwd), powershell)
+                # Linha "comando": só as confirmações saem; o que bloqueia já bloqueou.
+                forma = exame.chamada
+                if (forma and forma[0] == "ssh" and not _esta_maquina(_host(forma[1]))
+                        and (forma[1], forma[2]) in _excecoes()[1]):
+                    del exame.confirmar[antes:]
+                exame.chamada = None
         # Ferramenta MCP que executa código: como um python -c. A javascript_tool do Chrome o manda em "text".
         codigo = parametros.get("text" if ferramenta.endswith("javascript_tool") else "code")
         if isinstance(codigo, str):

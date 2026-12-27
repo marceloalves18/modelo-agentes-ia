@@ -44,11 +44,21 @@ O comando que vai por `ssh` é examinado como coisa do servidor: as pastas desta
 O `.excecoes-guarda`, na raiz, libera a escrita sem confirmação (formato no próprio arquivo). Ele é do projeto, e alterá-lo conta como alterar as proteções. Regras:
 
 - o destino é comparado **como escrito**: `svr@host`, `host` e um apelido do `~/.ssh/config` são entradas diferentes;
-- a exceção não vale quando o destino ou o usuário reais podem ser outros (`-F`, `-J`, porta, `-l` junto de `usuario@`, `-o HostName`, `ProxyCommand`, `User`, `Port`);
-- nem para caminho com `*`, `?`, `[` ou `{`, que o servidor expande;
-- só vale para caminho **escrito por inteiro** (`/…` ou `~/…`): `cd /etc/kea && touch x` pede confirmação, porque o hook não tem como saber em que pasta o servidor está;
-- não libera comando destrutivo, segredo nem nada nesta máquina;
 - uma linha inválida bloqueia toda escrita em servidor até ser corrigida.
+
+**Uma exceção só vale quando a chamada inteira tem uma destas formas**, sem nada antes, depois ou em volta:
+
+```
+ssh [-t|-n|-q] <destino> '<comando>'
+scp [-q|-p] <arquivos> <destino>:<caminho>      (só para a linha remoto)
+```
+
+Fora disso (`sudo ssh`, `xargs`, variável, aspas duplas, pipe, heredoc, outra opção, `rsync`, `sftp`) volta a pedir confirmação ou a bloquear.
+
+- `remoto <destino> <caminho>`: escrita em caminho **escrito por inteiro** (`/…` ou `~/…`), sem `*`, `?`, `[` ou `{`, num comando sem `$`, crase nem `xargs`. Não libera comando destrutivo.
+- `comando <destino> <comando>`: **um comando exato**, inclusive destrutivo (`sudo systemctl restart kea-dhcp4-server`). O hook não pergunta mais por ele; no modo normal, o agente ainda pode pedir a permissão dele.
+
+Nenhuma das duas libera segredo nem nada nesta máquina.
 
 ## Como cada agente é ligado, e o que já foi testado nele
 
